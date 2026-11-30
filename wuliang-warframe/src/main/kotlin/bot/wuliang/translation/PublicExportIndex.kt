@@ -7,7 +7,15 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import java.nio.file.Path
 import java.util.*
 
-/** 结合导出对象与本地化字典解析游戏标识；对象路径需要先解析元数据，不能一律当作字典键。 */
+/** 裂缝筛选使用目录中的原始标识。星球字段是游戏本地化键。 */
+internal data class ExportRegionNode(
+    val id: String,
+    val planet: String,
+    val missionType: String?,
+    val missionName: String?,
+)
+
+/** 结合导出对象与本地化字典解析游戏标识；对象路径需要先解析元数据。 */
 class PublicExportIndex private constructor(
     paths: Set<String>,
     readDocument: (String) -> JsonNode,
@@ -49,6 +57,7 @@ class PublicExportIndex private constructor(
         val officialObjects = mapOf("en" to linkedMapOf(), "zh" to linkedMapOf<String, JsonNode>())
         val officialReferences = linkedMapOf<String, MutableList<OfficialReference>>()
         val identities = linkedMapOf<String, String>()
+        val regionNodeIds = linkedSetOf<String>()
         val recipes = mutableSetOf<String>()
         val relics = mutableSetOf<String>()
     }
@@ -125,6 +134,7 @@ class PublicExportIndex private constructor(
                             else if (old is ObjectNode) objects[normalized] = mergeObject(old, projected) {
                                 !old.has(it)
                             }
+                            if (regionEntry && projected.has("systemName")) catalog.regionNodeIds.add(normalized)
                             if (file == "ExportRecipes.json") recipes.add(normalized)
                             if (file == "ExportRelics.json") relics.add(normalized)
                         }
@@ -332,6 +342,27 @@ class PublicExportIndex private constructor(
             type = catalogByIndex(missionTypesByIndex, "missionIndex")?.let(::name)
                 ?: node["missionName"]?.asText()?.let(::name) ?: node["missionType"]?.asText()?.let(::name)
         )
+    }
+
+
+    /**
+     * 读取已加载的区域节点元数据，供订阅条件目录使用。
+     *
+     * 节点 ID 和星球保留原始标识，不在此处翻译。星球取自 `systemName`。
+     * 跳过对象缺失，或 `systemName` 不是非空文本的节点。
+     * 任务类型优先取非空文本 `missionType`，否则按数字 `missionIndex` 查询任务类型目录。
+     * 两者均不可用时保留节点，任务类型为 `null`。
+     * 同时保留 `missionName` 文本，供调用方识别九重天等节点的具体任务。
+     *
+     * @return 区域目录中的有效节点列表。
+     */
+    internal fun regionNodes(): List<ExportRegionNode> = catalog.regionNodeIds.mapNotNull { id ->
+        val node = objects[id] ?: return@mapNotNull null
+        val planet = node["systemName"]?.takeIf(JsonNode::isTextual)?.asText()?.takeIf(String::isNotBlank)
+            ?: return@mapNotNull null
+        val mission = node["missionType"]?.takeIf(JsonNode::isTextual)?.asText()?.takeIf(String::isNotBlank)
+            ?: node["missionIndex"]?.takeIf(JsonNode::isNumber)?.asInt()?.let(missionTypesByIndex::get)
+        ExportRegionNode(identities.getValue(id), planet, mission, node["missionName"]?.asText())
     }
 
     /** 按完整中英文名称反查，返回去重后的候选译名，由调用方处理多个结果。 */

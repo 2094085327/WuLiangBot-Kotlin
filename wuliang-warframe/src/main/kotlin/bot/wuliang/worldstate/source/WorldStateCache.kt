@@ -17,9 +17,19 @@ class WorldStateCache(
     private val retryMillis: Long = TimeUnit.SECONDS.toMillis(WarframeProperties.DEFAULT_RETRY_SECONDS),
     private val staleMillis: Long = TimeUnit.SECONDS.toMillis(WarframeProperties.DEFAULT_STALE_SECONDS),
 ) {
-    private var cached: WorldSnapshot? = null
-    private var refreshAt = 0L
+    private data class CacheEntry(val snapshot: WorldSnapshot, val refreshAt: Long)
+
+    @Volatile
+    private var cached: CacheEntry? = null
     private var retryAt = 0L
+
+    /** 仅读取有效缓存。缺失或过期时返回 null */
+    fun cachedSnapshot(): WorldSnapshot? {
+        val entry = cached ?: return null
+        val now = clock.millis()
+        if (now >= entry.refreshAt || now - entry.snapshot.fetchedAt >= ttlMillis) return null
+        return copy(entry.snapshot)
+    }
 
     /**
      * 返回允许年龄范围内的快照，必要时合并并发刷新请求；失败时按旧快照有效期决定回退或报错。
@@ -31,12 +41,13 @@ class WorldStateCache(
     @Synchronized
     fun snapshot(maxAgeMillis: Long = ttlMillis): WorldSnapshot {
         val now = clock.millis()
-        val old = cached
-        if (old != null && now < refreshAt && now - old.fetchedAt < maxAgeMillis.coerceIn(
+        val entry = cached
+        val old = entry?.snapshot
+        if (entry != null && now < entry.refreshAt && now - entry.snapshot.fetchedAt < maxAgeMillis.coerceIn(
                 1,
                 ttlMillis
             )
-        ) return copy(old)
+        ) return copy(entry.snapshot)
         if (now < retryAt) return fallback(old, now)
         try {
             val data = load()
@@ -45,8 +56,7 @@ class WorldStateCache(
             val result = WorldSnapshot(data.deepCopy(), fetchedAt)
             val deadline = refreshDeadline(result)
             // 校验与边界计算全部完成后才发布新快照，异常时保留原缓存。
-            cached = result
-            refreshAt = deadline
+            cached = CacheEntry(result, deadline)
             retryAt = 0
             return copy(result)
         } catch (error: Exception) {

@@ -296,3 +296,54 @@ CREATE TABLE IF NOT EXISTS wf_arbitration_last_file (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='每位发送者最后成功保存的仲裁文件索引';
 
 SET FOREIGN_KEY_CHECKS = 1;
+
+CREATE TABLE IF NOT EXISTS wf_subscription (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '订阅编号',
+    target_number BIGINT NOT NULL COMMENT '用户在本会话的固定订阅编号，取消后不复用',
+    kind VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '订阅玩法',
+    condition_key VARCHAR(255) COLLATE utf8mb4_bin NOT NULL COMMENT '规范化的订阅条件',
+    platform VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '消息平台',
+    bot_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '平台上的机器人标识',
+    target_type VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '接收会话类型，PRIVATE 或 GROUP',
+    target_openid VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '接收用户或群聊的 OpenID',
+    subscriber_openid VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '订阅者 OpenID，群聊使用 member_openid',
+    created_at BIGINT NOT NULL COMMENT '订阅生效时间，Unix 毫秒',
+    enabled TINYINT NOT NULL DEFAULT 1 COMMENT '是否启用，1 为启用，0 为停用',
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_wf_subscription_target (kind, condition_key, platform, bot_id, target_type, target_openid, subscriber_openid),
+    KEY idx_wf_subscription_scan (kind, enabled, condition_key, id),
+    UNIQUE KEY uq_wf_subscription_target_number (platform, bot_id, target_type, target_openid, subscriber_openid, target_number),
+    KEY idx_wf_subscription_target (platform, bot_id, target_type, target_openid, subscriber_openid, enabled, target_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='世界状态订阅条件';
+
+CREATE TABLE IF NOT EXISTS wf_subscription_sequence (
+    platform VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '消息平台',
+    bot_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '平台上的机器人标识',
+    target_type VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '接收会话类型，PRIVATE 或 GROUP',
+    target_openid VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '接收用户或群聊的 OpenID',
+    subscriber_openid VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '订阅者 OpenID，群聊使用 member_openid',
+    next_number BIGINT NOT NULL DEFAULT 1 COMMENT '用户在本会话下次新建订阅使用的编号',
+    PRIMARY KEY (platform, bot_id, target_type, target_openid, subscriber_openid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='世界状态订阅用户在会话内的编号分配';
+
+CREATE TABLE IF NOT EXISTS wf_subscription_notification (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '投递任务编号',
+    kind VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '通知所属玩法',
+    event_id VARCHAR(255) COLLATE utf8mb4_bin NOT NULL COMMENT '玩法内稳定的事件标识',
+    platform VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '消息平台',
+    bot_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '平台上的机器人标识',
+    target_type VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '接收会话类型，PRIVATE 或 GROUP',
+    target_openid VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '接收用户或群聊的 OpenID',
+    subscriber_openid VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '订阅者 OpenID，群聊使用 member_openid',
+    content VARCHAR(2000) NOT NULL COMMENT '待发送的纯文本',
+    due_at BIGINT NOT NULL COMMENT '下次发送或复核时间，Unix 毫秒',
+    expires_at BIGINT NOT NULL COMMENT '通知失效时间，Unix 毫秒',
+    status VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING 待发，SENDING 投递中，SENT 已发，FAILED 失败，UNKNOWN 未知，EXPIRED 过期，CANCELED 已取消',
+    attempts INT NOT NULL DEFAULT 0 COMMENT '已领取的发送次数',
+    result_code VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '最近一次投递或回收的结果代码',
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_wf_subscription_event (kind, event_id, platform, bot_id, target_type, target_openid, subscriber_openid),
+    KEY idx_wf_subscription_due (status, due_at, id),
+    KEY idx_wf_subscription_target_due (status, platform, bot_id, target_type, target_openid, subscriber_openid, due_at, id),
+    KEY idx_wf_subscription_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='世界状态通知待发送队列与投递记录';

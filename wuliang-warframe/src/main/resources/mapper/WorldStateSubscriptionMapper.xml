@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="bot.wuliang.mapper.WorldStateSubscriptionMapper">
+    <resultMap id="target" type="bot.wuliang.adapter.message.ProactiveMessageTarget">
+        <constructor>
+            <arg column="platform" javaType="string"/>
+            <arg column="bot_id" javaType="string"/>
+            <arg column="target_type" javaType="bot.wuliang.adapter.message.ProactiveTargetType"/>
+            <arg column="target_openid" javaType="string"/>
+            <arg column="subscriber_openid" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="managedSubscription" type="bot.wuliang.worldstate.subscription.ManagedWorldStateSubscription">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="target_number" javaType="_long"/>
+            <arg column="kind" javaType="string"/>
+            <arg column="condition_key" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="subscription" type="bot.wuliang.worldstate.subscription.WorldStateSubscription">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="condition_key" javaType="string"/>
+            <arg javaType="bot.wuliang.adapter.message.ProactiveMessageTarget" resultMap="target"/>
+            <arg column="created_at" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="notification" type="bot.wuliang.worldstate.subscription.QueuedNotification">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="kind" javaType="string"/>
+            <arg javaType="bot.wuliang.adapter.message.ProactiveMessageTarget" resultMap="target"/>
+            <arg column="content" javaType="string"/>
+            <arg column="due_at" javaType="_long"/>
+            <arg column="expires_at" javaType="_long"/>
+            <arg column="attempts" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="notificationColumns">
+        id, kind, platform, bot_id, target_type, target_openid, subscriber_openid, content, due_at, expires_at, attempts
+    </sql>
+
+    <sql id="targetIdentity">
+        platform = #{target.platform} AND bot_id = #{target.botId}
+        AND target_type = #{target.type} AND target_openid = #{target.openId}
+        AND subscriber_openid = #{target.subscriberOpenId}
+    </sql>
+
+    <insert id="subscribe">
+        INSERT INTO wf_subscription
+        (kind, condition_key, platform, bot_id, target_type, target_openid, subscriber_openid, target_number, created_at)
+        VALUES (#{kind}, #{condition}, #{target.platform}, #{target.botId}, #{target.type}, #{target.openId},
+        #{target.subscriberOpenId}, #{number}, #{now})
+    </insert>
+
+    <insert id="ensureSubscriptionSequence">
+        INSERT INTO wf_subscription_sequence (platform, bot_id, target_type, target_openid, subscriber_openid, next_number)
+        VALUES (#{target.platform}, #{target.botId}, #{target.type}, #{target.openId}, #{target.subscriberOpenId}, 1)
+        ON DUPLICATE KEY UPDATE next_number = next_number
+    </insert>
+
+    <select id="nextSubscriptionNumber" resultType="_long">
+        SELECT next_number FROM wf_subscription_sequence WHERE <include refid="targetIdentity"/> FOR UPDATE
+    </select>
+
+    <update id="advanceSubscriptionNumber">
+        UPDATE wf_subscription_sequence SET next_number = #{nextNumber} WHERE <include refid="targetIdentity"/>
+    </update>
+
+    <select id="existingSubscriptionId" resultType="_long">
+        SELECT id FROM wf_subscription
+        WHERE kind = #{kind} AND condition_key = #{condition} AND <include refid="targetIdentity"/>
+    </select>
+
+    <update id="enableSubscription">
+        UPDATE wf_subscription SET created_at = IF(enabled = 0, #{now}, created_at), enabled = 1
+        WHERE id = #{id} AND <include refid="targetIdentity"/>
+    </update>
+
+    <select id="hasSubscriptions" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM wf_subscription WHERE kind = #{kind} AND enabled = 1)
+    </select>
+
+    <select id="countTargetSubscriptions" resultType="_long">
+        SELECT COUNT(*) FROM wf_subscription WHERE enabled = 1 AND
+        <include refid="targetIdentity"/>
+    </select>
+
+    <select id="targetSubscriptions" resultMap="managedSubscription">
+        SELECT id, target_number, kind, condition_key FROM wf_subscription
+        WHERE enabled = 1 AND
+        <include refid="targetIdentity"/>
+        ORDER BY target_number LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="targetSubscription" resultMap="managedSubscription">
+        SELECT id, target_number, kind, condition_key FROM wf_subscription
+        WHERE target_number = #{number} AND enabled = 1 AND
+        <include refid="targetIdentity"/>
+        FOR UPDATE
+    </select>
+
+    <update id="disableSubscriptions">
+        UPDATE wf_subscription SET enabled = 0
+        WHERE enabled = 1 AND
+        <include refid="targetIdentity"/>
+        <if test="id != null">AND id = #{id}</if>
+    </update>
+
+    <update id="cancelNotifications">
+        UPDATE wf_subscription_notification
+        SET status = IF(status = 'PENDING', 'CANCELED', status), result_code = 'subscription-canceled'
+        WHERE status IN ('PENDING', 'SENDING') AND
+        <include refid="targetIdentity"/>
+        <if test="kind != null">AND kind = #{kind}</if>
+    </update>
+
+    <select id="cancellationMarkedNotifications" resultType="_long">
+        SELECT id FROM wf_subscription_notification WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND status = 'SENDING' AND result_code = 'subscription-canceled'
+        ORDER BY id FOR UPDATE
+    </select>
+
+    <select id="subscriptions" resultMap="subscription">
+        SELECT id, condition_key, platform, bot_id, target_type, target_openid, subscriber_openid, created_at
+        FROM wf_subscription WHERE kind = #{kind} AND enabled = 1
+        <if test="after != null">
+            AND (condition_key &gt; #{after.condition} OR (condition_key = #{after.condition} AND id &gt; #{after.id}))
+        </if>
+        ORDER BY condition_key, id LIMIT 200
+    </select>
+
+    <insert id="enqueue">
+        INSERT INTO wf_subscription_notification
+        (kind, event_id, platform, bot_id, target_type, target_openid, subscriber_openid, content, due_at, expires_at)
+        VALUES
+        <foreach collection="notifications" item="n" separator=",">
+            (#{n.kind}, #{n.eventId}, #{n.target.platform}, #{n.target.botId}, #{n.target.type},
+            #{n.target.openId}, #{n.target.subscriberOpenId}, #{n.text}, #{n.dueAt}, #{n.expiresAt})
+        </foreach>
+        <!-- 不触碰自增主键。取消后只恢复保留订阅再次命中的任务，保留已发送结果和重试时间。 -->
+        ON DUPLICATE KEY UPDATE
+        result_code = IF(result_code = 'subscription-canceled'
+        AND (status = 'SENDING' OR (status = 'CANCELED' AND attempts &lt; 3 AND due_at &lt; expires_at)),
+        NULL, result_code),
+        status = IF(status = 'CANCELED' AND attempts &lt; 3 AND due_at &lt; expires_at, 'PENDING', status)
+    </insert>
+
+    <select id="nextNotification" resultMap="notification">
+        SELECT
+        <include refid="notificationColumns"/>
+        FROM wf_subscription_notification
+        WHERE status = 'PENDING' AND expires_at &gt; #{now}
+        ORDER BY due_at, id LIMIT 1
+    </select>
+
+    <select id="dueNotifications" resultMap="notification">
+        SELECT
+        <include refid="notificationColumns"/>
+        FROM wf_subscription_notification
+        WHERE status = 'PENDING' AND platform = #{target.platform} AND bot_id = #{target.botId}
+        AND target_type = #{target.type} AND target_openid = #{target.openId}
+        AND subscriber_openid = #{target.subscriberOpenId}
+        AND due_at &lt;= #{now} AND expires_at &gt; #{now}
+        ORDER BY due_at, id LIMIT #{limit}
+    </select>
+
+    <select id="lockNotifications" resultMap="notification">
+        SELECT
+        <include refid="notificationColumns"/>
+        FROM wf_subscription_notification
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND status = 'PENDING' AND due_at &lt;= #{now} AND expires_at &gt; #{now}
+        ORDER BY id FOR UPDATE
+    </select>
+
+    <update id="claim">
+        UPDATE wf_subscription_notification SET status = 'SENDING', attempts = attempts + 1, due_at = #{reviewAt}
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND status = 'PENDING' AND due_at &lt;= #{now} AND expires_at &gt; #{now}
+    </update>
+
+    <update id="finish">
+        UPDATE wf_subscription_notification SET status = #{status}, result_code = #{code,jdbcType=VARCHAR}, due_at =
+        #{dueAt}
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        AND status = 'SENDING'
+    </update>
+
+    <update id="markInterrupted">
+        UPDATE wf_subscription_notification SET status = 'UNKNOWN', result_code = 'interrupted'
+        WHERE status = 'SENDING' AND due_at &lt;= #{now} ORDER BY due_at, id LIMIT 500
+    </update>
+
+    <update id="markExpired">
+        UPDATE wf_subscription_notification SET status = 'EXPIRED'
+        WHERE status = 'PENDING' AND expires_at &lt;= #{now} ORDER BY expires_at, id LIMIT 500
+    </update>
+
+    <delete id="purgeExpired">
+        DELETE FROM wf_subscription_notification WHERE expires_at &lt;= #{purgeBefore} ORDER BY expires_at, id LIMIT 500
+    </delete>
+</mapper>
