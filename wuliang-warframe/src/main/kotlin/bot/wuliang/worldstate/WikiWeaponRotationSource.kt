@@ -5,6 +5,7 @@ import bot.wuliang.config.WarframeProperties
 import bot.wuliang.config.WfMarketConfig.WF_WIKI_WEAPON_ROTATION_KEY_PREFIX
 import bot.wuliang.redis.RedisService
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.springframework.stereotype.Service
@@ -33,6 +34,7 @@ class WikiWeaponRotationSource(properties: WarframeProperties, private val redis
     private val settings = properties.wikiRotation
     private val client = OkHttpClient.Builder().callTimeout(settings.requestTimeoutSeconds, TimeUnit.SECONDS).build()
     private val mapper = jacksonObjectMapper()
+    private val apiUrl = requireNotNull(settings.baseUrl.toHttpUrl().resolve("/api.php"))
 
     private data class Cached(val page: WikiWeaponPage, val fetchedAt: Long, val periodStart: Long)
 
@@ -115,17 +117,26 @@ class WikiWeaponRotationSource(properties: WarframeProperties, private val redis
         }
     }
 
-    /** 下载指定武器类型的 Wiki 编辑页并解析，记录获取时刻与所属轮换区间。 */
+    /** 通过 Wiki API 读取指定页面的最新修订，记录获取时刻与所属轮换区间。 */
     private fun fetch(kind: WeaponRotationKind): Cached {
-        // 沿用“本地翻译暂存”中已验证的公开编辑页请求方式。
-        val request = Request.Builder().url(pageUrl(kind) + "?action=edit")
-            .header("User-Agent", "okhttp/4.12.0")
-            .header("Accept", "text/html,application/xhtml+xml").build()
-        val html = client.newCall(request).execute().use { response ->
-            check(response.isSuccessful) { "Wiki HTTP ${response.code}" }
-            requireNotNull(response.body).string()
+        val url = apiUrl.newBuilder()
+            .addQueryParameter("action", "query")
+            .addQueryParameter("prop", "revisions")
+            .addQueryParameter("titles", kind.page)
+            .addQueryParameter("rvprop", "timestamp|content")
+            .addQueryParameter("rvslots", "main")
+            .addQueryParameter("rvlimit", "1")
+            .addQueryParameter("format", "json")
+            .addQueryParameter("formatversion", "2")
+            .build()
+        val request = Request.Builder().url(url)
+            .header("User-Agent", "Wuliang-Bot")
+            .header("Accept", "application/json").build()
+        val payload = client.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "Wiki API HTTP ${response.code}" }
+            mapper.readTree(requireNotNull(response.body).byteStream())
         }
-        val page = WikiWeaponRotationParser.parse(html, kind)
+        val page = WikiWeaponRotationParser.parse(payload, kind)
         val fetchedAt = System.currentTimeMillis()
         check(page.updatedAt <= fetchedAt) { "Wiki 修订时间晚于当前时间" }
         return Cached(page, fetchedAt, kind.period(fetchedAt).activation)
