@@ -1,11 +1,9 @@
 package bot.wuliang.worldstate
 
 import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.databind.JsonNode
 import org.jsoup.Jsoup
 import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 
 enum class WeaponRotationKind(val title: String, val page: String, val anchor: Long) {
     TENET("信条武器", "Tenet_Weapons", Instant.parse("2015-12-03T00:00:00Z").toEpochMilli()),
@@ -34,7 +32,7 @@ data class WikiWeaponOffer(
 
 data class WikiWeaponPage(val updatedAt: Long, val batches: Map<String, List<WikiWeaponOffer>>)
 
-/** 编辑页内嵌的是 Wikitext；只读取加成表，不执行 Lua、模板或页面脚本。 */
+/** 从 Wiki API 的最新修订读取 Wikitext 加成表，不执行 Lua、模板或页面脚本。 */
 object WikiWeaponRotationParser {
     private val tables =
         Regex("<table\\b[^>]*>.*?</table>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -44,22 +42,34 @@ object WikiWeaponRotationParser {
         Regex("\\{\\{\\s*ValenceBonusPercentageColor\\s*\\|\\s*([0-9]+(?:\\.[0-9]+)?)\\s*}}", RegexOption.IGNORE_CASE)
     private val batch = Regex("Weapon\\s*\\(Batch\\s+([AB])\\)", RegexOption.IGNORE_CASE)
     private val elements = setOf("Electricity", "Cold", "Heat", "Impact", "Magnetic", "Radiation", "Toxin")
-    private val editTime = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
 
     /**
-     * 读取 Wiki 编辑页中的武器加成表和修订时间，校验武器、元素、加成与批次。
+     * 校验 Wiki API 响应，读取最新修订的武器加成表和修订时间。
      *
-     * @param html Wiki 编辑页 HTML，其中包含原始 Wikitext。
+     * @param payload Wiki API 的 JSON 响应，使用 formatversion=2 和 rvslots=main。
      * @param kind 信条或终幕武器轮换类型。
      * @return 经过校验的修订时间及各批次武器列表。
      */
-    fun parse(html: String, kind: WeaponRotationKind): WikiWeaponPage {
-        val document = Jsoup.parse(html)
-        val source = document.selectFirst("textarea#wpTextbox1")?.`val`()
-            ?.takeIf(String::isNotBlank) ?: error("Wiki 编辑页未包含轮换源码")
-        val timestamp = document.selectFirst("input[name=wpEdittime]")?.`val`()
-            ?: error("Wiki 编辑页未包含修订时间")
-        val updatedAt = LocalDateTime.parse(timestamp, editTime).toInstant(ZoneOffset.UTC).toEpochMilli()
+    fun parse(payload: JsonNode, kind: WeaponRotationKind): WikiWeaponPage {
+        require(!payload.hasNonNull("error")) {
+            "Wiki API 错误：${payload.path("error").path("code").asText("unknown")}"
+        }
+        val pages = payload.path("query").path("pages")
+        require(pages.isArray && pages.size() == 1) { "Wiki API 未返回指定轮换页面" }
+        val page = pages[0]
+        require(!page.has("missing") && !page.has("invalid") &&
+                page.path("title").asText().replace(' ', '_') == kind.page) {
+            "Wiki API 轮换页面不存在或标题不符"
+        }
+        val revisions = page.path("revisions")
+        require(revisions.isArray && revisions.size() == 1) { "Wiki API 未返回最新修订" }
+        val revision = revisions[0]
+        val source = revision.path("slots").path("main").path("content")
+            .takeIf { it.isTextual }?.asText()?.takeIf(String::isNotBlank)
+            ?: error("Wiki API 未包含轮换数据")
+        val timestamp = revision.path("timestamp").asText().takeIf(String::isNotBlank)
+            ?: error("Wiki API 未包含修订时间")
+        val updatedAt = Instant.parse(timestamp).toEpochMilli()
         val result = linkedMapOf<String, List<WikiWeaponOffer>>()
         for (match in tables.findAll(source)) {
             val table = Jsoup.parseBodyFragment(match.value).selectFirst("table") ?: continue
