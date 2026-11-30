@@ -3,6 +3,8 @@
 import bot.wuliang.adapter.QQMessageSender
 import bot.wuliang.adapter.context.ExecutionContext
 import bot.wuliang.adapter.context.RequestContext
+import bot.wuliang.adapter.message.ProactiveMessageTarget
+import bot.wuliang.adapter.message.ProactiveTargetType
 import bot.wuliang.adapter.message.MessageSender
 import bot.wuliang.botLog.logUtil.LoggerUtils.logError
 import bot.wuliang.botLog.logUtil.LoggerUtils.logInfo
@@ -71,6 +73,23 @@ class QQMessageHandler(private val messageBus: MessageBus, private val starter: 
         registerMessageListener()
         logInfo("QQ消息监听器启动完成")
         starter.run()
+    }
+
+    /**
+     * 根据会话和订阅者标识构建当前 QQ 机器人的主动消息目标。
+     *
+     * @param type 接收会话类型，分为私聊和群聊。
+     * @param openId 接收会话、群聊使用群、私聊使用用户的 OpenID。
+     * @param subscriberOpenId 订阅者、群聊使用成员、私聊使用用户的 OpenID。
+     * @return 包含平台、机器人、会话和订阅者身份的目标；任一 OpenID 为空或仅含空白时返回 null。
+     */
+    private fun proactiveTarget(
+        type: ProactiveTargetType,
+        openId: String?,
+        subscriberOpenId: String?,
+    ): ProactiveMessageTarget? {
+        if (openId.isNullOrBlank() || subscriberOpenId.isNullOrBlank()) return null
+        return ProactiveMessageTarget("QQ", starter.config.appid, type, openId, subscriberOpenId)
     }
 
     /**
@@ -156,6 +175,12 @@ class QQMessageHandler(private val messageBus: MessageBus, private val starter: 
             else -> false
         }
 
+        val messageId = event.metadata.getString("id")
+        val target = when (event) {
+            is GroupMessageEvent -> proactiveTarget(ProactiveTargetType.GROUP, event.subject.openid, event.sender.openid)
+            is FriendMessageEvent -> proactiveTarget(ProactiveTargetType.PRIVATE, event.subject.openid, event.subject.openid)
+            else -> null
+        }
         val requestContext = RequestContext(
             platform = "QQ",
             userId = event.sender.id,
@@ -170,11 +195,12 @@ class QQMessageHandler(private val messageBus: MessageBus, private val starter: 
                 else -> "unknown"
             },
             rawMessage = rawMsg,
-            isAtBot = isAtBot
+            isAtBot = isAtBot,
+            incomingMessageId = messageId,
+            proactiveTarget = target,
         )
 
         val quote = parseQQQuote(event.metadata)
-        val messageId = event.metadata.getString("id")
         if (quote != null && !messageId.isNullOrBlank() && !firstQuoteDelivery(messageId)) return
 
         val executionContext = object : ExecutionContext {

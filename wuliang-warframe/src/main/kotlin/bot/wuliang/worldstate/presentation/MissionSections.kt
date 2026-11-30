@@ -16,10 +16,7 @@ internal class MissionSections(private val display: WorldStateDisplay) {
         val records = FissureParser.parse(root.path("ActiveMissions"), false, now) +
                 FissureParser.parse(root.path("VoidStorms"), true, now)
         val entries = records.map { value ->
-            val label = mapOf(
-                "VoidT1" to "古纪", "VoidT2" to "前纪", "VoidT3" to "中纪", "VoidT4" to "后纪",
-                "VoidT5" to "安魂", "VoidT6" to "全能"
-            )[value.tier] ?: value.tier
+            val label = WorldStateCatalog.fissureTierLabels[value.tier] ?: value.tier
             WorldEntry(
                 value.id,
                 display.node(value.node),

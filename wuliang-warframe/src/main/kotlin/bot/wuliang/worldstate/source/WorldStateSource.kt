@@ -31,6 +31,10 @@ class WorldStateSource(properties: WarframeProperties) {
 
     /** 读取带获取时间和过期标记的世界状态快照，由共用缓存协调刷新与失败回退。 */
     fun snapshot(): WorldSnapshot = cache.snapshot()
+
+    /** 仅读取有效缓存副本。没有可用缓存时返回 null。 */
+    fun cachedSnapshot(): WorldSnapshot? = cache.cachedSnapshot()
+
     /**
      * 读取世界状态 JSON 树的隔离副本。
      *

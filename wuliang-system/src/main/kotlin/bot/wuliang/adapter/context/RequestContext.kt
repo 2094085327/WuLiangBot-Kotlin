@@ -1,5 +1,7 @@
 ﻿package bot.wuliang.adapter.context
 
+import bot.wuliang.adapter.message.ProactiveMessageTarget
+
 /**
  * 请求上下文
  */
@@ -10,5 +12,7 @@ data class RequestContext(
     val groupId: String?,    // 群组ID（可选）
     val messageType: String,    // 消息类型
     val rawMessage: String?,      // 原始消息内容
-    val isAtBot: Boolean = false   // 是否@了机器人
+    val isAtBot: Boolean = false,   // 是否@了机器人
+    val incomingMessageId: String? = null,
+    val proactiveTarget: ProactiveMessageTarget? = null,
 )
