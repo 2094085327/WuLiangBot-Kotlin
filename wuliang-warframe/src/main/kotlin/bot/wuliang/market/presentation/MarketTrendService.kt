@@ -17,6 +17,14 @@ data class MarketTrendPoint(
     val average: BigDecimal?,
     val median: BigDecimal?,
     val volume: Long,
+    val candle: MarketTrendCandle?,
+)
+
+data class MarketTrendCandle(
+    val open: BigDecimal,
+    val close: BigDecimal,
+    val low: BigDecimal,
+    val high: BigDecimal,
 )
 
 data class MarketTrendSummary(
@@ -36,6 +44,7 @@ data class MarketTrendReport(
     val fetchedAt: Long,
     val points: List<MarketTrendPoint>,
     val summaries: List<MarketTrendSummary>,
+    val englishName: String?,
 )
 
 /** 名称解析复用 wm；对两个历史窗口使用同一个完整规格，绝不合并不同等级或镶星。 */
@@ -99,6 +108,7 @@ class MarketTrendService(
             variantLabel = labels.joinToString(" · "), fetchedAt = snapshot.fetchedAt,
             points = selected.getValue(request.window),
             summaries = listOf("48hours", "90days").map { summary(it, selected.getValue(it)) },
+            englishName = item.enName,
         )
     }
 
@@ -115,7 +125,18 @@ class MarketTrendService(
             check(it.isNumber && it.decimalValue().signum() >= 0) { "历史价格无效" }
             it.decimalValue()
         }
-        return Record(MarketTradeVariant.json(row), MarketTrendPoint(timestamp, price("wa_price"), price("median"), volume.longValue()))
+        val point = MarketTrendPoint(timestamp, price("wa_price"), price("median"), volume.longValue(), candle(row))
+        return Record(MarketTradeVariant.json(row), point)
+    }
+
+    private fun candle(row: JsonNode): MarketTrendCandle? {
+        fun price(field: String) = row[field]?.takeIf(JsonNode::isNumber)?.decimalValue()?.takeIf { it.signum() >= 0 }
+        val open = price("open_price") ?: return null
+        val close = price("closed_price") ?: return null
+        val low = price("min_price") ?: return null
+        val high = price("max_price") ?: return null
+        if (low > minOf(open, close) || high < maxOf(open, close)) return null
+        return MarketTrendCandle(open, close, low, high)
     }
 
     private fun summary(window: String, points: List<MarketTrendPoint>): MarketTrendSummary {
