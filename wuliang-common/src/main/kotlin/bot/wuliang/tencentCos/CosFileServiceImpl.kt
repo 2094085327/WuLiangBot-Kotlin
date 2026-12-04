@@ -202,6 +202,20 @@ class CosFileServiceImpl(
         return cosClient.doesObjectExist(txCosConfig.bucketName, key)
     }
 
+    /** 仅读取文件开头，用于获取图片尺寸。对象不存在时返回 null。 */
+    fun readFilePrefix(fileName: String, mime: String, length: Int): ByteArray? {
+        require(length > 0)
+        val key = txCosConfig.path + fileName + ".$mime"
+        val request = GetObjectRequest(txCosConfig.bucketName, key).withRange(0, length.toLong() - 1)
+        val file = try {
+            cosClient.getObject(request)
+        } catch (error: CosServiceException) {
+            if (error.statusCode == 404) return null
+            throw error
+        }
+        return file.use { it.objectContent.readNBytes(length) }
+    }
+
     override fun getFileUrl(fileName: String, mime: String): String {
         return txCosConfig.url + txCosConfig.path + fileName + ".$mime"
     }
