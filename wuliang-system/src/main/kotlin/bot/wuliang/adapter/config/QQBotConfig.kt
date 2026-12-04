@@ -9,7 +9,6 @@ import org.springframework.context.annotation.Configuration
 @Configuration
 class QQBotConfig(
     @Value("\${wuLiang.bot-config.appid}") private val appid: String,
-    @Value("\${wuLiang.bot-config.token}") private val token: String,
     @Value("\${wuLiang.bot-config.secret}") private val secret: String
 ) {
 
@@ -18,8 +17,8 @@ class QQBotConfig(
      */
     @Bean
     fun qqStarter(): Starter {
-        val starter = Starter(appid, token, secret)
-        starter.config.code = Intents.PUBLIC_INTENTS.and(Intents.GROUP_INTENTS)
+        val starter = Starter(appid, secret)
+        starter.config.code = Intents.PUBLIC_INTENTS.and(Intents.GROUP_INTENTS, Intents.INTERACTION)
         return starter
     }
 }

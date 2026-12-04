@@ -1,6 +1,9 @@
 package bot.wuliang.market
 
 import bot.wuliang.adapter.context.ExecutionContext
+import bot.wuliang.adapter.message.MessageAction
+import bot.wuliang.adapter.message.RichTextBlock
+import bot.wuliang.adapter.message.UniversalMessage
 import bot.wuliang.config.WARFRAME_MARKET_ITEMS_ORDERS_V2
 import bot.wuliang.config.WfMarketConfig.WF_MARKET_CACHE_KEY
 import bot.wuliang.entity.WfMarketItemEntity
@@ -15,7 +18,7 @@ import kotlinx.coroutines.withContext
 import org.springframework.stereotype.Service
 import java.util.concurrent.TimeUnit
 
-/** 查询市场订单并生成指令文本；保留分页、等级过滤和短期订单缓存策略。 */
+/** 查询市场订单并生成正文和快捷操作。 */
 @Service
 class MarketOrderService(
     private val redisService: RedisService,
@@ -40,6 +43,7 @@ class MarketOrderService(
     private data class MarketOrderPage(
         val orders: List<MarketOrder>,
         val pageInfo: String,
+        val previousPage: Int?,
         val nextPage: Int?,
     )
 
@@ -70,8 +74,8 @@ class MarketOrderService(
             topRequested = topRequested,
             usingFallback = usingFallback,
         )
-        context.sender.sendText(
-            renderMarketItemMessage(item, selection.rankQuery, marketPage, page != null || usingFallback)
+        context.sender.send(
+            renderMarketItemMessage(item, selection.rankQuery, modLevel, marketPage, page != null || usingFallback)
         )
     }
 
@@ -196,7 +200,7 @@ class MarketOrderService(
         return MarketOrderSelection(filteredOrders, rankQuery)
     }
 
-    /** 根据精选查询、回退状态和指定页码生成订单分页及下一页信息。 */
+    /** 精选订单使用已有的第 2 页入口。普通订单按实际页码生成导航。 */
     private fun paginateMarketOrders(
         orders: List<MarketOrder>,
         requestedPage: Int?,
@@ -207,6 +211,7 @@ class MarketOrderService(
             return MarketOrderPage(
                 orders = orders,
                 pageInfo = "\n精选订单",
+                previousPage = null,
                 nextPage = 2,
             )
         }
@@ -216,17 +221,19 @@ class MarketOrderService(
         return MarketOrderPage(
             orders = page.items,
             pageInfo = "\n页码：${page.currentPage}/${page.totalPages}",
+            previousPage = (page.currentPage - 1).takeIf { it >= 1 },
             nextPage = page.nextPage,
         )
     }
 
-    /** 将物品名称、等级说明、分页订单与后续查询提示组合为机器人文本。 */
+    /** 保留订单正文，并用同一页的订单和查询条件生成按钮。 */
     private fun renderMarketItemMessage(
         item: WfMarketItemEntity,
         rankQuery: String?,
+        modLevel: String?,
         page: MarketOrderPage,
         showVisibleOrderMessage: Boolean,
-    ): String {
+    ): UniversalMessage {
         val filteredOrders = page.orders.map {
             WfMarketVo.OrderInfo(
                 platinum = it.platinum,
@@ -246,24 +253,57 @@ class MarketOrderService(
                 "当前没有任何在线的玩家出售${item.zhName}"
             }
         } else {
-            filteredOrders.joinToString("\n") {
+            filteredOrders.joinToString("\n\n") {
                 "| ${escapeMarketUserName(it.inGameName)} \n" +
-                        "| 价格: ${it.platinum} 数量: ${it.quantity} 状态：${it.userStatus}\n"
-            } + "\n/w ${escapeMarketUserName(filteredOrders.first().inGameName)} " +
-                    "Hi! I want to buy: \"${item.enName}\" for " +
-                    "${filteredOrders.first().platinum} platinum.(wf.m WuLiang-Bot)"
+                        "| 价格: ${it.platinum} 数量: ${it.quantity} 状态：${it.userStatus}"
+            }
         }
         val modLevelString = when {
             rankQuery == "满级" -> "满级"
             rankQuery != null -> "${rankQuery}级"
             else -> ""
         }
-        val nextPageMessage = page.nextPage?.let {
-            "\n\n使用'wm ${item.zhName} -$it' 查看下一页"
-        }.orEmpty()
+        val previousCommand = page.previousPage?.let { marketPageCommand(item.zhName, modLevel, it) }
+        val nextCommand = page.nextPage?.let { marketPageCommand(item.zhName, modLevel, it) }
+        val body = listOfNotNull(
+            RichTextBlock.Paragraph("你查询的物品是 ${modLevelString}「${item.zhName}」${page.pageInfo}\n$orderString"),
+            page.orders.firstOrNull()
+                ?.let { RichTextBlock.Code(marketWhisper(it.inGameName, item.enName, it.platinum)) },
+            nextCommand?.let { RichTextBlock.Paragraph("使用'$it' 查看下一页") },
+        )
 
-        return "你查询的物品是 ${modLevelString}「${item.zhName}」${page.pageInfo}\n" +
-                orderString + nextPageMessage
+        val sellerActions = page.orders.drop(1).take(3).mapIndexedNotNull { index, order ->
+            order.inGameName.takeIf(String::isNotBlank)?.let { name ->
+                MessageAction.PrefillCommand("${index + 2}号", marketWhisper(name, item.enName, order.platinum))
+            }
+        }
+        val pageActions = listOfNotNull(
+            previousCommand?.let { MessageAction.InvokeCommand("上一页", it) },
+            nextCommand?.let { MessageAction.InvokeCommand("下一页", it) },
+        )
+        val itemName = item.zhName?.takeIf(String::isNotBlank) ?: item.enName?.takeIf(String::isNotBlank)
+        val message = UniversalMessage.Builder()
+            .richText(*body.toTypedArray())
+            .actionRow(*sellerActions.toTypedArray())
+            .actionRow(*pageActions.toTypedArray())
+        if (itemName != null) {
+            val trendCommand = "走势 $itemName"
+            message.actionRow(MessageAction.InvokeCommand(trendCommand, trendCommand))
+        }
+        return message.build()
+    }
+
+    private fun marketWhisper(seller: String, itemName: String?, platinum: Int): String =
+        "/w $seller Hi! I want to buy: \"$itemName\" for $platinum platinum.(wf.m WuLiang-Bot)"
+
+    private fun marketPageCommand(itemName: String?, modLevel: String?, page: Int): String = buildString {
+        append("wm ").append(itemName)
+        when (modLevel) {
+            null -> Unit
+            "满级" -> append(" 满级")
+            else -> append(' ').append(modLevel).append('级')
+        }
+        append(" -").append(page)
     }
 
     /** 替换卖家名称中的句点，避免机器人消息中的名称被识别为链接。 */
