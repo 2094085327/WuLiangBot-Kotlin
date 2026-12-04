@@ -43,6 +43,13 @@ class MarketTrendCommands(private val images: MarketTrendImageService) {
             context.sender.sendText("走势图片暂时无法生成，请稍后再试。")
             return
         }
-        context.sender.sendImage(url)
+        try {
+            context.sender.sendImage(url)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logError("发送WM成交走势图片失败", error)
+            context.sender.sendText("走势图发送失败，请稍后再试。")
+        }
     }
 }

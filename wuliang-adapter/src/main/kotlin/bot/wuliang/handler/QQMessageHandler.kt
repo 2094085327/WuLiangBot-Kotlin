@@ -1,16 +1,18 @@
-﻿package bot.wuliang.handler
+package bot.wuliang.handler
 
 import bot.wuliang.adapter.QQMessageSender
 import bot.wuliang.adapter.context.ExecutionContext
 import bot.wuliang.adapter.context.RequestContext
+import bot.wuliang.adapter.message.MessageSender
 import bot.wuliang.adapter.message.ProactiveMessageTarget
 import bot.wuliang.adapter.message.ProactiveTargetType
-import bot.wuliang.adapter.message.MessageSender
+import bot.wuliang.adapter.toQQCommandInteraction
 import bot.wuliang.botLog.logUtil.LoggerUtils.logError
 import bot.wuliang.botLog.logUtil.LoggerUtils.logInfo
 import bot.wuliang.message.BotMessage
 import bot.wuliang.message.MessageBus
 import io.github.kloping.qqbot.Starter
+import io.github.kloping.qqbot.api.event.InterActionEvent
 import io.github.kloping.qqbot.api.v2.FriendMessageEvent
 import io.github.kloping.qqbot.api.v2.GroupMessageEvent
 import io.github.kloping.qqbot.api.v2.MessageV2Event
@@ -40,20 +42,20 @@ import kotlin.coroutines.cancellation.CancellationException
 class QQMessageHandler(private val messageBus: MessageBus, private val starter: Starter) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    // 只保留近期引用指令的事件 ID，防止平台重投触发两次 OCR。
-    private val recentQuoteEvents = LinkedHashMap<String, Long>()
+    // 对引用指令和按钮回调去重，防止平台重投触发两次处理。
+    private val recentEvents = LinkedHashMap<String, Long>()
 
     @Synchronized
-    private fun firstQuoteDelivery(id: String): Boolean {
+    private fun firstDelivery(id: String): Boolean {
         val now = System.nanoTime()
-        val entries = recentQuoteEvents.entries.iterator()
+        val entries = recentEvents.entries.iterator()
         while (entries.hasNext()) {
             if (now - entries.next().value < java.util.concurrent.TimeUnit.MINUTES.toNanos(5)) break
             entries.remove()
         }
-        if (id in recentQuoteEvents) return false
-        if (recentQuoteEvents.size >= 1024) recentQuoteEvents.remove(recentQuoteEvents.keys.first())
-        recentQuoteEvents[id] = now
+        if (id in recentEvents) return false
+        if (recentEvents.size >= 1024) recentEvents.remove(recentEvents.keys.first())
+        recentEvents[id] = now
         return true
     }
 
@@ -133,7 +135,37 @@ class QQMessageHandler(private val messageBus: MessageBus, private val starter: 
                 // 协程在开始执行前被取消，也要归还占位。
                 job.invokeOnCompletion { pending.release() }
             }
+
+            @EventReceiver
+            fun onInteraction(event: InterActionEvent) {
+                val interaction = event.toQQCommandInteraction() ?: return
+                if (!firstDelivery("interaction:${interaction.id}")) return
+                if (!pending.tryAcquire()) {
+                    acknowledgeInteraction(event, 2)
+                    return
+                }
+                val job = scope.launch {
+                    try {
+                        // QQ 要求 3 秒内确认。先确认点击，再排队执行指令。
+                        acknowledgeInteraction(event, 0)
+                        processing.withPermit { messageBus.dispatch(interaction.context) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logError("未能处理QQ按钮回调 ${interaction.id}", e)
+                    }
+                }
+                job.invokeOnCompletion { pending.release() }
+            }
         })
+    }
+
+    private fun acknowledgeInteraction(event: InterActionEvent, code: Int) {
+        try {
+            event.response(code)
+        } catch (e: Exception) {
+            logError("未能确认QQ按钮回调 ${event.interAction.id}", e)
+        }
     }
 
     /**
@@ -177,8 +209,18 @@ class QQMessageHandler(private val messageBus: MessageBus, private val starter: 
 
         val messageId = event.metadata.getString("id")
         val target = when (event) {
-            is GroupMessageEvent -> proactiveTarget(ProactiveTargetType.GROUP, event.subject.openid, event.sender.openid)
-            is FriendMessageEvent -> proactiveTarget(ProactiveTargetType.PRIVATE, event.subject.openid, event.subject.openid)
+            is GroupMessageEvent -> proactiveTarget(
+                ProactiveTargetType.GROUP,
+                event.subject.openid,
+                event.sender.openid
+            )
+
+            is FriendMessageEvent -> proactiveTarget(
+                ProactiveTargetType.PRIVATE,
+                event.subject.openid,
+                event.subject.openid
+            )
+
             else -> null
         }
         val requestContext = RequestContext(
@@ -201,7 +243,7 @@ class QQMessageHandler(private val messageBus: MessageBus, private val starter: 
         )
 
         val quote = parseQQQuote(event.metadata)
-        if (quote != null && !messageId.isNullOrBlank() && !firstQuoteDelivery(messageId)) return
+        if (quote != null && !messageId.isNullOrBlank() && !firstDelivery("quote:$messageId")) return
 
         val executionContext = object : ExecutionContext {
             override val sender: MessageSender = sender

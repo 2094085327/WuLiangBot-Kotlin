@@ -25,9 +25,17 @@ class QQMessageSender(private val event: MessageV2Event) : MessageSender {
      * @param msg 消息结构
      */
     override suspend fun send(msg: UniversalMessage) {
-        val builder = MessageAsyncBuilder()
+        if (event is GroupMessageEvent || event is FriendMessageEvent) {
+            val richMessage = msg.toQQRichMessage()
+            if (richMessage != null) {
+                event.sendMessage(richMessage)
+                return
+            }
+        }
 
-        msg.segments.map { it.toQQElement() }.forEach { builder.append(it) }
+        val builder = MessageAsyncBuilder()
+        for (segment in msg.plainBody()) builder.append(segment.toQQElement())
+        if (builder.isEmpty) return
 
         when (val qqEvent = event) {
             is GroupMessageEvent -> qqEvent.sendMessage(builder.build())
@@ -50,10 +58,7 @@ class QQMessageSender(private val event: MessageV2Event) : MessageSender {
             }
         }
 
-        is MessageSegment.Markdown ->{
-            val markdown = Markdown(null)
-            markdown.content = content
-            markdown
-        }
+        is MessageSegment.Markdown -> Markdown().setContent(content)
+        is MessageSegment.RichText -> PlainText(toPlainText())
     }
 }

@@ -16,6 +16,18 @@ sealed class MessageSegment {
      */
     data class Image(val source: ImageSource) : MessageSegment()
 
+    data class RichText(val blocks: List<RichTextBlock>) : MessageSegment() {
+        fun toPlainText(): String = blocks.joinToString("\n\n") { block ->
+            when (block) {
+                is RichTextBlock.Heading -> block.text
+                is RichTextBlock.Paragraph -> block.text
+                is RichTextBlock.Code -> block.text
+                is RichTextBlock.BulletList -> block.items.joinToString("\n") { "- $it" }
+                is RichTextBlock.Link -> "${block.label}（${block.url}）"
+            }
+        }
+    }
+
     /**
      * Markdown
      * @param content Markdown 内容
