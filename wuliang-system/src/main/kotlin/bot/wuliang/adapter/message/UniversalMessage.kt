@@ -21,7 +21,9 @@ data class UniversalMessage(
 
         // 添加文本、图片等消息段
         fun text(content: String) = apply { segments.add(MessageSegment.Text(content)) }
-        fun image(url: String) = apply { segments.add(MessageSegment.Image(ImageSource.Url(url))) }
+        fun image(url: String, size: MessageSegment.Image.Size? = null) = apply {
+            segments.add(MessageSegment.Image(ImageSource.Url(url), size))
+        }
         fun imageLocal(path: String) = apply { segments.add(MessageSegment.Image(ImageSource.File(path))) }
         fun imageBytes(bytes: ByteArray) = apply { segments.add(MessageSegment.Image(ImageSource.Bytes(bytes))) }
 

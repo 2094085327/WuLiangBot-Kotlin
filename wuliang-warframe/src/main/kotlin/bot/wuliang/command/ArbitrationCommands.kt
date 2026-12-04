@@ -30,8 +30,8 @@ class ArbitrationCommands(private val images: ArbitrationImageService, private v
             context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
-        val url = try {
-            images.imageUrl(ArbitrationCommandQuery.parse(matcher.group(1) != null, arguments))
+        val message = try {
+            images.message(ArbitrationCommandQuery.parse(matcher.group(1) != null, arguments))
         } catch (error: CancellationException) {
             throw error
         } catch (error: IllegalArgumentException) {
@@ -45,6 +45,6 @@ class ArbitrationCommands(private val images: ArbitrationImageService, private v
             context.sender.sendText("仲裁图片暂时无法生成，请稍后重试。")
             return
         }
-        context.sender.sendImage(url)
+        context.sender.send(message)
     }
 }

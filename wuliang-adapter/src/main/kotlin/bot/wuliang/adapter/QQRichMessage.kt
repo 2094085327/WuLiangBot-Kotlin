@@ -107,7 +107,10 @@ private fun MessageSegment.toQQMarkdown(): String? = when (this) {
         }
     }
 
-    is MessageSegment.Image -> (source as? ImageSource.Url)?.url?.toQQMarkdownUrl()?.let { "![图片]($it)" }
+    is MessageSegment.Image -> (source as? ImageSource.Url)?.url?.toQQMarkdownUrl()?.let { url ->
+        val dimensions = size?.let { (width, height) -> " #${width}px #${height}px" }.orEmpty()
+        "![图片$dimensions]($url)"
+    }
 }
 
 /**
