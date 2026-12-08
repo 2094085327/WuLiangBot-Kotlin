@@ -50,9 +50,10 @@ class RivenSampleSource(
 
     fun paused(): Boolean = redis.hasKey(pauseKey)
 
-    /** 分析按缺口补查；先复用缓存，锁内复查缺口后原子占用自动采集额度。 */
+    /** 分析先复用缓存并在查询锁内复查缺口。取得 HTTP 额度后才占用分析日额度。 */
     fun searchForAnalysis(
         weapon: String, query: RivenSampleQuery,
+        bestEffort: Boolean,
         stillNeeded: () -> Boolean
     ): RivenSearchResponse? {
         val key = queryKey(weapon, query)
@@ -61,17 +62,19 @@ class RivenSampleSource(
             val now = System.currentTimeMillis()
             val state = store.observation(key)
             lastSuccessAt = state?.lastSuccessAt ?: 0L
-            (state?.retryAfter ?: 0L) <= now && collection.analysisReady(weapon, lastSuccessAt, now)
-        }, beforeFetch = {
-            stillNeeded() && collection.reserveAnalysis(weapon, lastSuccessAt)
-        })
+            (state?.retryAfter ?: 0L) <= now && collection.analysisReady(lastSuccessAt, now)
+        }, beforeFetch = stillNeeded, reserveAnalysis = {
+            collection.reserveAnalysis(lastSuccessAt)
+        }, bestEffort = bestEffort)
     }
 
     fun search(
         weapon: String, query: RivenSampleQuery, source: String,
         priority: MarketRequestPriority = MarketRequestPriority.INTERACTIVE,
         fetchAllowed: (() -> Boolean)? = null,
-        beforeFetch: (() -> Boolean)? = null
+        beforeFetch: (() -> Boolean)? = null,
+        reserveAnalysis: (() -> Boolean)? = null,
+        bestEffort: Boolean = false,
     ): RivenSearchResponse? {
         val normalized = query.normalized()
         val key = queryKey(weapon, normalized)
@@ -90,7 +93,7 @@ class RivenSampleSource(
             check(!paused()) { "WM 紫卡查询暂处于冷却期" }
             check(!redis.hasKey(failureKey)) { "本条件查询暂处于冷却期" }
             if (leases.acquire(lockKey, owner)) break
-            if (priority == MarketRequestPriority.BACKGROUND) return null
+            if (bestEffort || priority == MarketRequestPriority.BACKGROUND) return null
             check(System.nanoTime() < deadline) { "相同紫卡查询正在处理，请稍后重试" }
             Thread.sleep(pollMillis)
             pollMillis = (pollMillis * 2).coerceAtMost(1_000L)
@@ -108,11 +111,19 @@ class RivenSampleSource(
             if (fetchAllowed?.invoke() == false) return null
             check(!paused() && !redis.hasKey(failureKey)) { "WM 紫卡查询暂处于冷却期" }
             if (beforeFetch?.invoke() == false) return null
-            val response = api.getJson(
-                "$WARFRAME_MARKET_RIVEN_AUCTIONS_BASE/search",
-                headers = mapOf("Crossplay" to "true"),
-                params = normalized.params(weapon), priority = priority, attempts = 1, budgetWaitMillis = 20_000
-            )
+            val url = "$WARFRAME_MARKET_RIVEN_AUCTIONS_BASE/search"
+            val headers = mapOf("Crossplay" to "true")
+            val params = normalized.params(weapon)
+            val response = if (reserveAnalysis == null) {
+                api.getJson(url, headers, params, priority, attempts = 1, budgetWaitMillis = REQUEST_BUDGET_WAIT_MILLIS)
+            } else {
+                api.getJsonIfAllowed(
+                    url, headers, params, priority,
+                    budgetWaitMillis = if (bestEffort) ADDITIONAL_BUDGET_WAIT_MILLIS else REQUEST_BUDGET_WAIT_MILLIS,
+                    callTimeoutMillis = if (bestEffort) ADDITIONAL_CALL_TIMEOUT_MILLIS else null,
+                    reserve = reserveAnalysis
+                ) ?: return null
+            }
             check(response.path("payload").path("auctions").isArray) { "紫卡搜索响应缺少 auctions 数组" }
             check(owned.get() && leases.isOwner(lockKey, owner)) { "紫卡查询锁已失效" }
             val result = RivenSearchResponse(System.currentTimeMillis(), source, response)
@@ -166,5 +177,11 @@ class RivenSampleSource(
     @PreDestroy
     fun stop() {
         heartbeat.shutdownNow()
+    }
+
+    companion object {
+        private const val REQUEST_BUDGET_WAIT_MILLIS = 20_000L
+        private const val ADDITIONAL_BUDGET_WAIT_MILLIS = 500L
+        private const val ADDITIONAL_CALL_TIMEOUT_MILLIS = 5_000L
     }
 }

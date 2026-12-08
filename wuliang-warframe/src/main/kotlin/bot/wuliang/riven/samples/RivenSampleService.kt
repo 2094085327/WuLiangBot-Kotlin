@@ -24,8 +24,8 @@ class RivenSampleService(
     /**
      * 为紫卡分析报告组装三类市场参考。
      *
-     * 先读取三类参考。相似或完整同词条样本不足时共用正面查询，零洗不足时使用武器查询。
-     * 每次最多补采一次，遵守共享日额度、查询间隔和锁内复查。
+     * 先读取三类参考。词条缺口使用正面查询或完整组合查询，再按剩余缺口查询零洗。
+     * 每次最多补采两次，第二次只在短时间内能取得额度时发出。
      * 完整匹配优先；最终仍无完整匹配时，才回退到仅正面相同。
      * 挂牌参考、相似挂牌估价和零洗参考分别计算。
      *
@@ -103,47 +103,64 @@ class RivenSampleService(
 
         var current = readReferences()
         var origin = "LOCAL"
-        var unavailable = false
-
-        // 技术错误、未知词条不当作市场缺样本。两项词条参考共用同一个查询。
         fun canCollect() = current.estimate.status !in setOf("UNKNOWN_ATTRIBUTES", "UNAVAILABLE") &&
                 current.zeroRoll.status != "UNAVAILABLE"
 
-        val candidates = buildList {
-            if (needsTerms(current)) add(query to true)
-            if (insufficient(current.zeroRoll.status)) add(RivenSampleQuery() to false)
+        fun termsQuery(): RivenSampleQuery? = when {
+            insufficient(current.estimate.status) -> query
+            !enoughMatches(current.matched.records) -> query.copy(
+                negative = targets.firstOrNull { !it.positive }?.slug ?: "none"
+            )
+
+            else -> null
         }
-        if (canCollect()) for ((candidate, terms) in candidates) {
-            fun stillNeeded() = if (terms) needsTerms(current) else insufficient(current.zeroRoll.status)
-            if (!stillNeeded()) continue
+
+        // 缓存命中和额度不足均可继续检查下一个缺口。请求失败时停止补查。
+        fun collect(candidate: RivenSampleQuery, bestEffort: Boolean = false, stillNeeded: () -> Boolean): Boolean {
             try {
-                val response = source.searchForAnalysis(report.weaponSlug, candidate) {
-                    current = readReferences()
-                    canCollect() && stillNeeded()
+                val response = source.searchForAnalysis(
+                    report.weaponSlug, candidate, bestEffort, stillNeeded
+                ) ?: return true
+                if (response.fetched) {
+                    origin = "WM"
+                } else if (origin == "LOCAL") {
+                    origin = "CACHE"
                 }
-                // 前一个查询在复用期内时，让零洗查询获得机会；不重复请求同一词条条件。
-                if (response == null) continue
-                origin = if (response.fetched) "WM" else "CACHE"
                 current = readReferences()
-                // 缓存复用或完成一次HTTP后结束；所有参考共用这次入库结果。
-                break
+                return true
             } catch (error: InterruptedException) {
                 Thread.currentThread().interrupt(); throw error
             } catch (_: Exception) {
-                unavailable = true
                 // 入库成功但缓存或状态发布失败时，当前报告仍可使用已取得的数据。
                 current = readReferences()
-                break
+                return false
+            }
+        }
+
+        val terms = termsQuery()
+        val termsFailed = if (canCollect() && terms != null) {
+            !collect(terms) {
+                current = readReferences()
+                canCollect() && termsQuery() == terms
+            }
+        } else false
+        var zeroRollFailed = false
+        if (!termsFailed && canCollect() && insufficient(current.zeroRoll.status)) {
+            zeroRollFailed = !collect(RivenSampleQuery(zeroRollOnly = true), bestEffort = terms != null) {
+                current = current.copy(zeroRoll = zeroRollReference(report.weaponSlug))
+                insufficient(current.zeroRoll.status)
             }
         }
         val matched = current.matched.takeIf { it.records.isNotEmpty() } ?: findMatches(positiveOnly = true)
-        val zeroRoll = current.zeroRoll
+        val zeroRoll = if (zeroRollFailed && current.zeroRoll.status == "NO_COMPARABLE") {
+            current.zeroRoll.copy(status = "UNAVAILABLE")
+        } else current.zeroRoll
         val estimate = current.estimate
         val records = matched.records
         val matchLevel = if (matched.rank == null) "ALL_RANKS" else "SAME_RANK"
         // 实际挂牌和相似估价各自返回，不互相覆盖状态。
         if (records.isEmpty()) return RivenMarketReference(
-            if (unavailable) "UNAVAILABLE" else "NO_COMPARABLE",
+            if (termsFailed) "UNAVAILABLE" else "NO_COMPARABLE",
             source = origin, matchLevel = matchLevel, zeroRollReference = zeroRoll, valuation = estimate
         )
         val prices = records.map { it.price }.sorted()
@@ -192,9 +209,6 @@ class RivenSampleService(
     )
 
     private fun insufficient(status: String) = status == "LIMITED" || status == "NO_COMPARABLE"
-
-    private fun needsTerms(reference: ReferenceSamples) = !enoughMatches(reference.matched.records) ||
-            insufficient(reference.estimate.status)
 
     /**
      * 判断挂牌参考或零洗参考是否达到数量门槛。
