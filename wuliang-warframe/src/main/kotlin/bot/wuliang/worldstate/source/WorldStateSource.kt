@@ -1,10 +1,10 @@
 package bot.wuliang.worldstate.source
 
 import bot.wuliang.config.WarframeProperties
+import bot.wuliang.httpUtil.HttpUtil
 import bot.wuliang.worldstate.model.WorldSnapshot
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.springframework.stereotype.Service
 import java.util.concurrent.TimeUnit
@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 @Service
 class WorldStateSource(properties: WarframeProperties) {
     private val settings = properties.worldState
-    private val client = OkHttpClient.Builder().callTimeout(settings.requestTimeoutSeconds, TimeUnit.SECONDS).build()
+    private val client = HttpUtil.newClientBuilder().callTimeout(settings.requestTimeoutSeconds, TimeUnit.SECONDS).build()
     private val mapper = jacksonObjectMapper()
     private val cache = WorldStateCache(
         load = ::load,

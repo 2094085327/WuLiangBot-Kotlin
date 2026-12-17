@@ -79,8 +79,8 @@ object RivenFusionAnalysis {
      * 两条材料和目标属性都必须存在于当前类别的词条池。材料齐全时标记为 `FUSIBLE`，
      * 仅有一条时标记为 `LOCKABLE`，并列出缺少的材料。已有融合词条或类别不受支持时返回空列表。
      *
-     * 按报告的候选等级预测，继承已有材料相对标准值的较大倍率；负面材料保留原始符号。
-     * 某等级缺少材料范围时跳过该等级的预测，选项仍可保留。
+     * 按整卡的最高候选等级预测，继承已有材料相对标准值的较大倍率；负面材料保留原始符号。
+     * 缺少材料范围时只保留配方。
      *
      * @param report 已完成数值分析的报告，包含现有词条、候选等级和组合修正。
      * @param definitions 当前紫卡类别的可用词条定义，包含材料和融合结果的数值参数。
@@ -93,6 +93,7 @@ object RivenFusionAnalysis {
         val available = definitions.associateBy { it.tag }
         val present = report.attributes.associateBy { it.tag }
         val groups = linkedMapOf<List<String>, MutableList<RivenFusionOption>>()
+        val analysisRank = report.rankCandidates.maxOrNull()
         for (recipe in recipes(type)) {
             // 两个材料都必须在当前类别的词条池中
             if (recipe.first !in available || recipe.second !in available) continue
@@ -102,14 +103,15 @@ object RivenFusionAnalysis {
             val missing = if (sources.size == 1) available.getValue(
                 if (sources.single().tag == recipe.first) recipe.second else recipe.first
             ) else null
-            val ranges = report.rankCandidates.mapNotNull { rank ->
-                val sourceRanges = sources.map { source -> source.ranges.singleOrNull { it.rank == rank } }
-                if (sourceRanges.any { it == null }) return@mapNotNull null
+            val range = analysisRank?.let { rank ->
                 val scale = report.disposition * report.positiveMultiplier * (rank + 1) / 9
                 val targetStandard = target.baseValue * scale
                 // 固定卡面输入，不读取deviation，也不截断卡面取整后的实际值。
                 // 不同属性先按各自标准值换成可比倍率。负面数值和标准值均带原始符号。
-                val knownFactor = sources.indices.maxOf { sources[it].value / sourceRanges[it]!!.standard }
+                val knownFactor = sources.maxOf { source ->
+                    val standard = source.ranges.singleOrNull { it.rank == rank }?.standard ?: return@let null
+                    source.value / standard
+                }
                 // 缺少材料时按已有材料倍率估算，不假设新材料恰好达到标准值。
                 val value = targetStandard * knownFactor
                 // 量条展示融合属性的完整理论范围，不是缺少材料带来的预测区间。
@@ -120,7 +122,7 @@ object RivenFusionAnalysis {
                 )
             }
             groups.getOrPut(sources.map { it.tag }) { mutableListOf() } +=
-                RivenFusionOption(target.tag, target.name, missing?.name, isFaction(target.tag), ranges)
+                RivenFusionOption(target.tag, target.name, missing?.name, isFaction(target.tag), listOfNotNull(range))
         }
         return groups.map { (tags, options) ->
             RivenFusionGroup(

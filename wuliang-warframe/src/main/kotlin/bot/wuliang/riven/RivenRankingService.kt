@@ -5,13 +5,13 @@ import bot.wuliang.config.WARFRAME_WEEKLY_RIVEN_PC
 import bot.wuliang.config.WfMarketConfig.WF_RIVEN_REROLLED_KEY
 import bot.wuliang.config.WfMarketConfig.WF_RIVEN_UN_REROLLED_KEY
 import bot.wuliang.entity.WfRivenEntity
+import bot.wuliang.httpUtil.HttpUtil
 import bot.wuliang.jacksonUtil.JacksonUtil
 import bot.wuliang.market.history.MarketCollectionLease
 import bot.wuliang.moudles.Riven
 import bot.wuliang.redis.RedisService
 import bot.wuliang.translation.PublicExportService
 import bot.wuliang.utils.TimeUtils.getNextMonday
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.springframework.data.redis.core.RedisOperations
 import org.springframework.data.redis.core.RedisTemplate
@@ -23,7 +23,6 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.*
 import java.util.concurrent.TimeUnit
-import javax.annotation.PreDestroy
 
 data class RivenRankingMetadata(val sourceUpdatedAt: Long = 0, val fetchedAt: Long = 0)
 
@@ -36,7 +35,7 @@ class RivenRankingService(
     private val strings: StringRedisTemplate,
     private val leases: MarketCollectionLease,
 ) {
-    private val client = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
+    private val client = HttpUtil.newClientBuilder().callTimeout(30, TimeUnit.SECONDS).build()
 
     fun ranking(rerolled: Boolean, localize: Boolean = true): List<Riven> {
         refreshRanking()
@@ -147,12 +146,6 @@ class RivenRankingService(
         } finally {
             leases.release(LOCK_KEY, owner)
         }
-    }
-
-    @PreDestroy
-    fun close() {
-        client.dispatcher.executorService.shutdownNow()
-        client.connectionPool.evictAll()
     }
 
     companion object {

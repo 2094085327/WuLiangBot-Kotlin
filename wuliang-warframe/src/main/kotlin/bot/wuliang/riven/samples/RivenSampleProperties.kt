@@ -13,7 +13,7 @@ class RivenSampleProperties {
     var emptyCacheSeconds = 1800L // 成功空结果的缓存时长，秒；不短于非空缓存，最多86400
     var failureCooldownMinutes = 15L // 同一查询条件失败后的冷却时长，分钟；范围1～1440
 
-    var dailyLimit = 140 // 每UTC日预热与分析补采的总额度；不包含USER
+    var dailyLimit = 1_100 // 每UTC日预热与分析补采的总额度；不包含USER
     var analysis = Analysis()
     var referenceMaxAgeHours = 72L // 三类价格参考的观察窗口，小时；范围1～168，与observationMaxHours取较小值
     var startupDelaySeconds = 90L // 应用就绪后首次检查样本清理和预热的延迟，秒；范围0～3600
@@ -27,9 +27,8 @@ class RivenSampleProperties {
     var maximumReferenceSamples = 2000 // 相似估价和零洗参考各次读取的样本上限，条；范围100～10000
 
     class Analysis {
-        var dailyLimit = 40 // 每UTC日最多补采尝试次数，失败占额
+        var dailyLimit = 1_000 // 每UTC日最多补采尝试次数，失败占额
         var refreshHours = 6L // 同条件成功查询的最短复用时间
-        var weaponIntervalMinutes = 60L // 同武器两次分析补采的最短间隔
     }
 
     /** 每日热门预热；只有样本总开关开启时才生效。 */
@@ -52,10 +51,10 @@ class RivenSampleProperties {
         require(sellerSoftDays in 1 until sellerMaxDays && sellerMaxDays <= 90)
         require(listingSoftDays in 1 until listingMaxDays && listingMaxDays <= 365)
         require(retentionDays >= listingMaxDays)
-        require(dailyLimit in 1..140)
+        require(dailyLimit in 1..1_100)
         require(analysis.dailyLimit in 1..dailyLimit && warmup.dailyLimit in 1..dailyLimit)
         require(analysis.dailyLimit + warmup.dailyLimit <= dailyLimit)
-        require(analysis.refreshHours in 1..24 && analysis.weaponIntervalMinutes in 1..1440)
+        require(analysis.refreshHours in 1..24)
         require(warmup.intervalSeconds in 30..3600 && warmup.weaponLimit in 1..50)
         require(warmup.hotWeaponCount in 0..warmup.weaponLimit && warmup.hotRefreshHours in 1..24)
         require(warmup.refreshHours in warmup.hotRefreshHours..72)

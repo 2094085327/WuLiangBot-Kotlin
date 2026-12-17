@@ -431,6 +431,7 @@
                         <plugin>spring</plugin>
                         <plugin>no-arg</plugin>
                         <plugin>all-open</plugin>
+                        <plugin>lombok</plugin>
                     </compilerPlugins>
                     <jvmTarget>17</jvmTarget>
                 </configuration>
@@ -443,6 +444,11 @@
                     <dependency>
                         <groupId>org.jetbrains.kotlin</groupId>
                         <artifactId>kotlin-maven-noarg</artifactId>
+                        <version>${kotlin.version}</version>
+                    </dependency>
+                    <dependency>
+                        <groupId>org.jetbrains.kotlin</groupId>
+                        <artifactId>kotlin-maven-lombok</artifactId>
                         <version>${kotlin.version}</version>
                     </dependency>
                 </dependencies>

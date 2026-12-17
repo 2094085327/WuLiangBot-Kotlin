@@ -8,6 +8,7 @@ import bot.wuliang.distribute.annotation.Executor
 import bot.wuliang.entity.WfMarketItemEntity
 import bot.wuliang.logAop.SystemLog
 import bot.wuliang.market.MarketItemLookupService
+import bot.wuliang.market.MarketOrderQuery
 import bot.wuliang.market.MarketOrderService
 import bot.wuliang.otherUtil.OtherUtil
 import bot.wuliang.redis.RedisService
@@ -34,6 +35,7 @@ class MarketItemCommands(
     @AParameter
     @Executor(action = "(?i)\\bwm(?!价格(?:查询)?$)\\s*(\\S+.*)$")
     suspend fun getMarketItem(context: ExecutionContext, matcher: Matcher) {
+        val query = MarketOrderQuery()
         val pagedCommand = PagedCommand.parse(matcher.group(1))
         val page = pagedCommand.requestedPage
         val key = pagedCommand.content
@@ -45,17 +47,8 @@ class MarketItemCommands(
         val cleanKey = matchResult?.let { key.replace("${it.value}级", "").replace("满级", "").trim() } ?: key
         val redisKey = WF_MARKET_ITEM_LEXICON_KEY_PREFIX + cleanKey
 
-        // 尝试从Redis获取数据
-        val lexiconEntity = redisService.getValueTyped<WfMarketItemEntity>(redisKey)
-        if (lexiconEntity !=
-            null
-        ) {
-            marketOrderService.sendMarketItemInfo(context, lexiconEntity, level, page)
-            return
-        }
-
-        // Redis中没有数据，从数据库中查询
-        val itemEntity = marketItemLookupService.fetchItemEntity(cleanKey)
+        val itemEntity = redisService.getValueTyped<WfMarketItemEntity>(redisKey)
+            ?: marketItemLookupService.fetchItemEntity(cleanKey)
             ?: run {
                 // 模糊查询
                 val fuzzyList = cleanKey
@@ -82,7 +75,6 @@ class MarketItemCommands(
                 } else context.sender.sendText(WarframeRespEnum.SEARCH_MATCH_NOT_FOUND.message)
                 return
             }
-        marketOrderService.sendMarketItemInfo(context, itemEntity, level, page)
-        return
+        marketOrderService.sendMarketItemInfo(context, itemEntity, query, level, page)
     }
 }

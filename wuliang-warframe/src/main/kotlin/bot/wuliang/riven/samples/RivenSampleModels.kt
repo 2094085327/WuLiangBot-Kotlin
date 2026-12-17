@@ -1,10 +1,14 @@
 package bot.wuliang.riven.samples
 
+import com.fasterxml.jackson.annotation.JsonInclude
+
 /** WM紫卡搜索条件。 */
 data class RivenSampleQuery(
     val positive: List<String> = emptyList(), // 必须包含的正面词条标识；空列表表示不限
     val negative: String? = null, // 负面词条标识；null表示不限，none表示无负面
     val directOnly: Boolean = true, // 是否只查直接出售挂牌，排除竞拍
+    @get:JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    val zeroRollOnly: Boolean = false,
 ) {
     fun normalized() = copy(positive = positive.distinct().sorted())
 
@@ -16,6 +20,7 @@ data class RivenSampleQuery(
             put("sort_by", "price_asc")
             if (positive.isNotEmpty()) put("positive_stats", positive.distinct().sorted().joinToString(","))
             negative?.let { put("negative_stats", it) }
+            if (zeroRollOnly) put("re_rolls_max", "0")
         }
     }
 

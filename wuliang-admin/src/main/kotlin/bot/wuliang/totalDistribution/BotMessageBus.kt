@@ -4,6 +4,7 @@ import bot.wuliang.adapter.command.CommandRegistry
 import bot.wuliang.adapter.context.ExecutionContext
 import bot.wuliang.botLog.database.entity.LogEntity
 import bot.wuliang.botLog.database.service.LogService
+import bot.wuliang.botLog.logUtil.LoggerUtils.logError
 import bot.wuliang.config.DirectivesConfig.DIRECTIVES_KEY
 import bot.wuliang.entity.DirectivesEntity
 import bot.wuliang.message.BotMessage
@@ -84,12 +85,12 @@ class BotMessageBus(
         val match = extractMatch(context.messages) ?: return
 
         val directivesList = directivesService.selectDirectivesMatch(match)
-        val directivesMatch = directivesList.any { directive ->
+        val directivesMatch = directivesList.firstOrNull { directive ->
             directive.regex?.toRegex()?.matches(match) ?: false
         }
 
         // 未匹配处理
-        if (!directivesMatch) {
+        if (directivesMatch == null) {
             handleUnknownCommand(context, match, startTime)
             return
         }
@@ -107,8 +108,11 @@ class BotMessageBus(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                context.sender.sendText("执行命令时发生错误: ${e.message}")
-                e.printStackTrace()
+                logError(
+                    "指令执行失败，指令={}，耗时={}ms",
+                    directivesMatch.directiveName, System.currentTimeMillis() - startTime, e
+                )
+                context.sender.sendText("指令执行失败，请稍后重试。")
                 return
             }
         } else {

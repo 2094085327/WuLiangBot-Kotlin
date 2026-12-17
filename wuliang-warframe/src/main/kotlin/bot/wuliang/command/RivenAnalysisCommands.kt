@@ -63,7 +63,7 @@ class RivenAnalysisCommands(
         sessions.cancel(context.requestContext)
         marketScreenshotSessions.cancel(context.requestContext)
         processReport(context, "正在分析紫卡词条…", "请检查后重新发送完整的文字分析指令。") {
-            analysis.analyzeText(riven)
+            analysis.analyze(riven)
         }
     }
 
@@ -134,7 +134,7 @@ class RivenAnalysisCommands(
 
     private suspend fun process(context: ExecutionContext, image: BotMessage.Image, rank: Int?) =
         processReport(context, "已收到图片，正在识别并分析紫卡数值…", "请重新发送「紫卡分析」和图片进行分析。") {
-            analysis.analyzeOcr(parser.parse(ocr.getImageText(image.url, image.bytes), rank))
+            analysis.analyze(parser.parse(ocr.getImageText(image.url, image.bytes), rank))
         }
 
     private suspend fun processReport(

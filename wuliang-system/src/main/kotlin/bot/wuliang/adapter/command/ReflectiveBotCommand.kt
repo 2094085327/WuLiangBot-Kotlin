@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.regex.Matcher
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
@@ -65,10 +66,11 @@ class ReflectiveBotCommand(private val bean: Any, private val method: Method) : 
                     method.invoke(bean, *parameters)
                 }
             }
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
-            throw RuntimeException("命令执行失败: ${method.name}", e.cause ?: e)
+            val cause = (e as? InvocationTargetException)?.targetException ?: e
+            if (cause is CancellationException) throw cause
+            if (cause is Error) throw cause
+            throw RuntimeException("命令执行失败: ${method.name}", cause)
         }
     }
 
@@ -110,8 +112,7 @@ class ReflectiveBotCommand(private val bean: Any, private val method: Method) : 
             val result = method.invoke(bean, *suspendParams)
             if (result !== COROUTINE_SUSPENDED) continuation.resume(result)
         } catch (ex: Exception) {
-            val cause = ex.cause ?: ex
-            continuation.resumeWithException(cause)
+            continuation.resumeWithException(ex)
         }
     }
 }

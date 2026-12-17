@@ -4,11 +4,11 @@ import bot.wuliang.arbitration.ArbitrationBaselines
 import bot.wuliang.arbitration.log.archive.ArbitrationLogArchiveStore
 import bot.wuliang.arbitration.log.archive.ArbitrationLogUploader
 import bot.wuliang.botLog.logUtil.LoggerUtils.logError
+import bot.wuliang.httpUtil.HttpUtil
 import bot.wuliang.translation.PublicExportService
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.springframework.stereotype.Service
 import java.io.FilterInputStream
@@ -28,7 +28,7 @@ class ArbitrationLogService(
 ) {
     private data class Download(val parsed: ArbitrationLogParseResult, val digest: String)
 
-    private val client = OkHttpClient.Builder()
+    private val client = HttpUtil.newClientBuilder()
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(ArbitrationLogLimits.DOWNLOAD_SECONDS, TimeUnit.SECONDS).followRedirects(false)
         .followSslRedirects(false)

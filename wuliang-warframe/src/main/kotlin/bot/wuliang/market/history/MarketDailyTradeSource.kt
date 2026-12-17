@@ -6,7 +6,6 @@ import com.fasterxml.jackson.core.JsonParser
 import com.fasterxml.jackson.core.JsonToken
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.springframework.stereotype.Component
 import java.io.IOException
@@ -17,7 +16,6 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.*
 import java.util.concurrent.TimeUnit
-import javax.annotation.PreDestroy
 
 /** 单次成功下载的统计；fetchedAt 同时标识本次导入，用于清理旧重试残留。 */
 data class MarketDailyTradeImport(
@@ -31,7 +29,7 @@ data class MarketDailyTradeImport(
 @Component
 class MarketDailyTradeSource(private val properties: MarketProperties, private val objectMapper: ObjectMapper) {
     private val hexFormat = HexFormat.of()
-    private val client = OkHttpClient.Builder()
+    private val client = HttpUtil.newClientBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(properties.statistics.historyRequestTimeoutSeconds, TimeUnit.SECONDS)
         .callTimeout(properties.statistics.historyRequestTimeoutSeconds, TimeUnit.SECONDS)
@@ -158,12 +156,6 @@ class MarketDailyTradeSource(private val properties: MarketProperties, private v
             minPrice = minimum.decimalValue(), maxPrice = maximum.decimalValue(),
             averagePrice = average.decimalValue(), volume = volume.longValue(), fetchedAt = fetchedAt,
         )
-    }
-
-    @PreDestroy
-    fun close() {
-        client.dispatcher.executorService.shutdownNow()
-        client.connectionPool.evictAll()
     }
 
     companion object {

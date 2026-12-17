@@ -16,10 +16,11 @@ class MarketProperties {
     var maxAttempts = 3
     var historyCacheSeconds = 1800L
     var statistics = Statistics()
+
     /**
      * 合约搜索与其他 Market 请求同时受全局预算约束。
      */
-    var contractSearchRequestsPerMinute = 4
+    var contractSearchRequestsPerMinute = 10
 
     class Statistics {
         var enabled = true

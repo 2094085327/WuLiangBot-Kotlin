@@ -8,7 +8,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 
-/** 自动采集的共享日额度、预热进度和同武器补采间隔，不保存待采集任务。 */
+/** 自动采集的共享日额度和预热进度。 */
 @Component
 class RivenWarmupState(
     private val redis: StringRedisTemplate,
@@ -18,7 +18,6 @@ class RivenWarmupState(
     private val prefix get() = "${market.redisKeyPrefix}:riven:{warmup}"
     private fun dayKey(day: LocalDate) = "$prefix:day:$day"
     private fun field(weapon: String) = "weapon:$weapon"
-    private fun analysisWeaponKey(weapon: String) = "${market.redisKeyPrefix}:riven:analysis-weapon:$weapon"
     fun dayEnd(day: LocalDate): Long = day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
     /** 首次使用直接初始化；已记录当天控制状态但日进度丢失时，暂停到次日。 */
@@ -41,6 +40,7 @@ class RivenWarmupState(
         val analysis = progress["analysisRequests"]?.toInt() ?: 0
         return warmup >= properties.warmup.dailyLimit || warmup + analysis >= properties.dailyLimit
     }
+
     fun nextRequestAt(progress: Map<String, String>) = progress["next"]?.toLong() ?: 0L
 
     fun complete(day: LocalDate, weapon: String, until: Long) {
@@ -70,28 +70,25 @@ class RivenWarmupState(
         day.toString(), properties.dailyLimit.toString()
     ) == 1L
 
-    /** 轻量预查；最终额度和武器、查询间隔仍在发送前由Lua原子检查。 */
-    fun analysisReady(weapon: String, lastSuccessAt: Long, now: Long): Boolean {
+    /** 预查同条件复用期和日额度，发送前再由 Lua 检查。 */
+    fun analysisReady(lastSuccessAt: Long, now: Long): Boolean {
         if (lastSuccessAt > now - TimeUnit.HOURS.toMillis(properties.analysis.refreshHours)) return false
         val day = LocalDate.now(ZoneOffset.UTC)
         if (readyAfter(day) > now) return false
-        val progress = progress(day)
-        val count = progress["analysisRequests"]?.toInt() ?: 0
-        if (count >= properties.analysis.dailyLimit ||
-            count + (progress["requests"]?.toInt() ?: 0) >= properties.dailyLimit) return false
-        return !redis.hasKey(analysisWeaponKey(weapon))
+        val (warmup, analysis) = redis.opsForHash<String, String>()
+            .multiGet(dayKey(day), listOf("requests", "analysisRequests"))
+        val count = analysis?.toInt() ?: 0
+        return count < properties.analysis.dailyLimit && count + (warmup?.toInt() ?: 0) < properties.dailyLimit
     }
 
-    fun reserveAnalysis(weapon: String, lastSuccessAt: Long): Boolean {
+    fun reserveAnalysis(lastSuccessAt: Long): Boolean {
         val day = LocalDate.now(ZoneOffset.UTC)
-        if (readyAfter(day) > System.currentTimeMillis()) return false
         return redis.execute(
             RESERVE_ANALYSIS,
-            listOf(dayKey(day), "$prefix:control", analysisWeaponKey(weapon)),
+            listOf(dayKey(day), "$prefix:control"),
             day.toString(), day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli().toString(),
             dayEnd(day).toString(), properties.dailyLimit.toString(), properties.analysis.dailyLimit.toString(),
-            TimeUnit.HOURS.toMillis(properties.analysis.refreshHours).toString(),
-            TimeUnit.MINUTES.toMillis(properties.analysis.weaponIntervalMinutes).toString(), lastSuccessAt.toString(),
+            TimeUnit.HOURS.toMillis(properties.analysis.refreshHours).toString(), lastSuccessAt.toString(),
             (dayEnd(day) + TimeUnit.DAYS.toMillis(2)).toString()
         ) == 1L
     }
@@ -169,12 +166,10 @@ class RivenWarmupState(
             local warmup = tonumber(redis.call('HGET', KEYS[1], 'requests') or '0')
             local analysis = tonumber(redis.call('HGET', KEYS[1], 'analysisRequests') or '0')
             if analysis >= tonumber(ARGV[5]) or warmup + analysis >= tonumber(ARGV[4]) then return 0 end
-            local success = tonumber(ARGV[8])
+            local success = tonumber(ARGV[7])
             if success > now - tonumber(ARGV[6]) then return 0 end
-            if redis.call('EXISTS', KEYS[3]) == 1 then return 0 end
             redis.call('HINCRBY', KEYS[1], 'analysisRequests', 1)
-            redis.call('PEXPIREAT', KEYS[1], ARGV[9])
-            redis.call('PSETEX', KEYS[3], ARGV[7], tostring(now))
+            redis.call('PEXPIREAT', KEYS[1], ARGV[8])
             return 1
             """.trimIndent(), Long::class.javaObjectType
         )

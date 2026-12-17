@@ -3,10 +3,10 @@ package bot.wuliang.worldstate
 import bot.wuliang.botLog.logUtil.LoggerUtils.logWarn
 import bot.wuliang.config.WarframeProperties
 import bot.wuliang.config.WfMarketConfig.WF_WIKI_WEAPON_ROTATION_KEY_PREFIX
+import bot.wuliang.httpUtil.HttpUtil
 import bot.wuliang.redis.RedisService
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.springframework.stereotype.Service
 import java.security.MessageDigest
@@ -32,7 +32,7 @@ data class WeaponRotationReport(
 @Service
 class WikiWeaponRotationSource(properties: WarframeProperties, private val redis: RedisService) {
     private val settings = properties.wikiRotation
-    private val client = OkHttpClient.Builder().callTimeout(settings.requestTimeoutSeconds, TimeUnit.SECONDS).build()
+    private val client = HttpUtil.newClientBuilder().callTimeout(settings.requestTimeoutSeconds, TimeUnit.SECONDS).build()
     private val mapper = jacksonObjectMapper()
     private val apiUrl = requireNotNull(settings.baseUrl.toHttpUrl().resolve("/api.php"))
 

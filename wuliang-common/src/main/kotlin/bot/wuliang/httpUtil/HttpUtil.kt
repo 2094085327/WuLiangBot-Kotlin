@@ -24,6 +24,9 @@ object HttpUtil {
 
     private val client = OkHttpClient()
 
+    /** 业务客户端可单独配置请求参数。连接池和调度器由 OkHttp 统一管理 */
+    fun newClientBuilder(): OkHttpClient.Builder = client.newBuilder()
+
     private val proxyClients = mutableMapOf<Proxy, OkHttpClient>()
 
     private fun getClientWithProxy(proxy: Proxy): OkHttpClient {

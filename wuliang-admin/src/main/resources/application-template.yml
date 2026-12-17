@@ -87,9 +87,8 @@ warframe:
       # 归档未发布或同步失败时，每小时重试；成功后等待下一日。
       # 重试间隔，小时；范围1～168。
       interval-hours: 1
-    # 紫卡合约搜索每分钟的请求上限，与其他WM请求共用全局限流。
-    # Cloudflare 对 /v1/auctions/search 实测约 5～7 次/分钟，超出封锁 120 秒；4 次/分钟留余量。
-    contract-search-requests-per-minute: 4
+    # 紫卡、玄骸和姐妹搜索的滚动分钟上限。另受滚动 12 秒 2 次和全局限流约束。
+    contract-search-requests-per-minute: 10
     # 紫卡样本、价格参考和热门武器预热。
     riven-samples:
       # 样本入库、价格参考和维护总开关；关闭后用户查询短缓存仍可用。
@@ -101,12 +100,11 @@ warframe:
       # 同一查询条件失败后的冷却时长，分钟；范围1～1440。
       failure-cooldown-minutes: 15
       # 每UTC日预热与分析补采的总额度；USER另计，共用分钟限流。
-      daily-limit: 140
+      daily-limit: 1100
       analysis:
         # 缓存不占额；发送前占额，失败或崩溃不返还。
-        daily-limit: 40
+        daily-limit: 1000
         refresh-hours: 6
-        weapon-interval-minutes: 60
       # 三类价格参考的观察窗口，小时；范围1～168，与observation-max-hours取较小值。
       reference-max-age-hours: 72
       # 距最近观察超过此小时数时，样本无效；范围1～168。

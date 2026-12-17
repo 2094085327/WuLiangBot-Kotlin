@@ -30,7 +30,11 @@ class RivenOcrParser(
         val signed: Boolean
     )
 
-    private data class Context(val text: String, val keys: Set<String>, val rows: Set<Int>, val penalty: Double)
+    private data class Context(
+        val text: String, val keys: Set<String>, val rows: Set<Int>, val penalty: Double,
+        val exactNameOnly: Boolean = false,
+    )
+
     private data class NameMatch(val definition: RivenValueDefinition, val score: Double, val corrected: Boolean)
     private data class NumericValue(val text: String, val corrected: Boolean, val penalty: Double)
     private data class Option(
@@ -72,7 +76,7 @@ class RivenOcrParser(
                 val hint = unitHint(row.text, number)
                 val possibleAliases = if (hint == null) aliases else aliases.filterKeys { it.unit == hint }
                 val matched = contexts.flatMap { context ->
-                    matchNames(context.text, possibleAliases).flatMap { match ->
+                    matchNames(context, possibleAliases).flatMap { match ->
                         options(number, match.definition).map { (attribute, numeric) ->
                             Option(
                                 attribute,
@@ -122,13 +126,7 @@ class RivenOcrParser(
             weapon.name, weapon.urlName, type, requestedRank, path.attributes, emptyList(), valuesNeedReview = review
         )
 
-        val valid = paths.filter { path ->
-            try {
-                analysis.analyze(parsed(path)); true
-            } catch (_: RivenAnalysisException) {
-                false
-            }
-        }
+        val valid = paths.filter { analysis.hasMatchingRank(it.attributes, requestedRank) }
         val candidates = valid.ifEmpty { paths }
         val best = candidates.first()
         val near = candidates.filter { it.score >= best.score - .025 }
@@ -136,7 +134,7 @@ class RivenOcrParser(
         if (near.any { identity(it) != identity(best) }) throw RivenAnalysisException(
             "有一条词条的名称或正负号仍无法确认，请保留词条左侧符号重新截图，或改用「紫卡分析 -文字」输入武器名和全部词条数值。"
         )
-        val review = valid.isEmpty() || near.any { path ->
+        val review = near.any { path ->
             path.attributes.map { it.value } != best.attributes.map { it.value }
         }
         val usedRows = best.rows + titleIndices
@@ -158,7 +156,7 @@ class RivenOcrParser(
         readNumbers(row).none { strongNumber(row, it) }
     }
 
-    /** 按数值间的文字片段配对；邻行只在足够接近且没有另一组数值时参与恢复。 */
+    /** 按数值间的文字片段配对。较远的紧邻行和疑似锁头数字只参与完整名称匹配。 */
     private fun contexts(
         rows: List<Row>,
         tokens: List<List<CardNumber>>,
@@ -170,6 +168,7 @@ class RivenOcrParser(
         val current = numbers[token]
         val before = rows[row].text.substring(if (token == 0) 0 else numbers[token - 1].end, current.start)
         val after = rows[row].text.substring(current.end, numbers.getOrNull(token + 1)?.start ?: rows[row].text.length)
+            .replace(UNIT, "")
         val own = listOf(
             Context(after, setOf("$row:${token + 1}"), setOf(row), 0.0),
             Context(before, setOf("$row:$token"), setOf(row), .008),
@@ -177,18 +176,29 @@ class RivenOcrParser(
         ).filter { normalize(nameText(it.text)).isNotBlank() }
         val result = own.toMutableList()
         for (next in listOf(row - 1, row + 1)) {
-            if (next <= title || next !in rows.indices || tokens[next].isNotEmpty()) continue
+            if (next <= title || next !in rows.indices) continue
             val a = rows[row]
             val b = rows[next]
+            val nextNumbers = tokens[next]
+            // 锁头可能在无数值的续行开头被读成单个裸数字。
+            val lockDigit = nextNumbers.singleOrNull()?.takeIf {
+                it.start == 0 && it.text.singleOrNull()?.isDigit() == true &&
+                        !strongNumber(b.text, it) && strongNumber(a.text, current)
+            }
+            if (nextNumbers.isNotEmpty() && lockDigit == null) continue
             val positioned = a.sources.any { it.height > 0 } && b.sources.any { it.height > 0 }
-            if (positioned && abs(a.center - b.center) > max(a.height, b.height) * 1.35) continue
             val distance = if (positioned) abs(a.center - b.center) / max(a.height, b.height) else 1.0
-            val extra = Context(b.text, setOf("row:$next"), setOf(row, next), .012 + distance * .018)
-            result += extra
+            if (distance > MAX_WRAPPED_ROW_DISTANCE) continue
+            val exactNameOnly = distance > MAX_FUZZY_ROW_DISTANCE || lockDigit != null
+            val extra = Context(
+                b.text.substring(lockDigit?.end ?: 0), setOf("$next:${nextNumbers.size}"),
+                setOf(row, next), .012 + distance * .018, exactNameOnly,
+            )
+            if (!exactNameOnly || own.isEmpty() && lockDigit == null) result += extra
             own.forEach { context ->
-                result += Context(
-                    if (next < row) b.text + " " + context.text else context.text + " " + b.text,
-                    context.keys + extra.keys, context.rows + extra.rows, extra.penalty
+                result += extra.copy(
+                    text = if (next < row) extra.text + " " + context.text else context.text + " " + extra.text,
+                    keys = context.keys + extra.keys,
                 )
             }
         }
@@ -196,8 +206,8 @@ class RivenOcrParser(
     }
 
     /** 优先完整名称和已知别名；仅对较长名称接受少量漏字或错字。 */
-    private fun matchNames(text: String, aliases: Map<RivenValueDefinition, List<String>>): List<NameMatch> {
-        val label = nameText(text)
+    private fun matchNames(context: Context, aliases: Map<RivenValueDefinition, List<String>>): List<NameMatch> {
+        val label = nameText(context.text)
         val normalized = normalize(label)
         if (normalized.isEmpty()) return emptyList()
         val common = RivenAttributeAliases.namesFor(label).map(::normalize).toSet()
@@ -206,6 +216,7 @@ class RivenOcrParser(
                 when {
                     normalized == alias -> if (alias.length <= 2) .95 else 1.0
                     alias in common -> .975
+                    context.exactNameOnly -> 0.0
                     alias.length >= 3 && normalized.contains(alias) && alias.length.toDouble() / normalized.length >= .72 ->
                         .85 + .1 * alias.length / normalized.length
 
@@ -331,9 +342,12 @@ class RivenOcrParser(
 
     companion object {
         private const val MAX_PATHS = 64
+        private const val MAX_FUZZY_ROW_DISTANCE = 1.35
+        private const val MAX_WRAPPED_ROW_DISTANCE = 2.0
         private const val DIGITS = "[0-9OoIiLl]+(?:\\s+(?=[0-9])[0-9OoIiLl]+)*"
         private const val NUMBER = "$DIGITS(?:\\s*[.,。·]\\s*$DIGITS)*"
         private val SIGNED_NUMBER = Regex("(?<![A-Za-z])[+-]\\s*$NUMBER")
+
         // O/I/l 可作为误读数字，但不能从 satitox 等英文卡名中截取倍率。
         private val MULTIPLIER_PREFIX = Regex("(?i)(?<![A-Za-z0-9])[x×✕]\\s*($NUMBER)(?![A-Za-z0-9])")
         private val MULTIPLIER_SUFFIX = Regex("(?i)(?<![A-Za-z0-9])($NUMBER)\\s*[x×✕](?!\\s*[0-9A-Za-z.,])")

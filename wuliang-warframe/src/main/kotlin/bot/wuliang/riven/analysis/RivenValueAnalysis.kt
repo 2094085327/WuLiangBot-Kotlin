@@ -29,11 +29,11 @@ data class ParsedRiven(
     val attributes: List<ParsedRivenAttribute>, // 按解析顺序保存的全部词条，包含已识别的融合词条。
     val warnings: List<String>, // 解析阶段的校正、置信度和卡面取整等提示。
     val suffix: String? = null, // 从卡面标题识别的拉丁后缀；未识别时为null。
-    val valuesNeedReview: Boolean = false, // 内部数值待核对标记，用于阻止输出等级候选、理论范围和评级。
+    val valuesNeedReview: Boolean = false, // OCR 有多个同样可信的数值读法时为 true。
 )
 
 /**
- * 单条词条在某个候选等级下的理论范围和实际随机浮动。
+ * 单条词条在分析等级下的理论范围和卡面数值偏差。
  * 偏差和位置均按实际值与标准值的比值计算，不因负面词条而反向调整。
  */
 data class RivenAttributeRange(
@@ -42,10 +42,11 @@ data class RivenAttributeRange(
     val maximum: Double, // 带符号的理论上限，取标准值0.9倍与1.1倍中的较大值。
     val standard: Double, // 该等级的标准值，包含固定倾向和正负词条组合修正，不含随机浮动。
     val deviation: Double, // 相对标准值的偏差百分比，计算为(value / standard - 1) × 100。
-    val rollPosition: Double, // 随机倍率在0.9至1.1区间中的位置，限制为0至100，不代表数值评级。
+    val rollPosition: Double, // 量条位置限制为0至100，偏差保留实际值。
+    val outOfRange: Boolean, // 包含卡面取整容差后，输入值是否仍超出该等级的理论范围。
 )
 
-/** 单条词条的分析结果；等级未确认时可分别保留多个范围，数值待核对时范围为空。 */
+/** 单条词条的分析结果；范围取整卡的分析等级。 */
 data class RivenAnalyzedAttribute(
     val tag: String, // 官方数值词条标识game_ref，不能直接当作WM词条标识。
     val name: String, // 数值词库中的词条显示名称。
@@ -53,13 +54,13 @@ data class RivenAnalyzedAttribute(
     val unit: String, // 显示单位：%、米、秒；整数类词条为空字符串。
     val positive: Boolean, // 是否为正面词条，与卡面加减号分开判断。
     val baseValue: Double, // 满级基础值，不含倾向、词条组合和随机浮动修正。
-    val ranges: List<RivenAttributeRange>, // 各合法候选等级的理论范围；数值待核对时为空。
+    val ranges: List<RivenAttributeRange>, // 只含分析等级的理论范围；数值无法辨认时为空。
     val cardDisplayValue: String? = null, // 保留的显示数值，如阵营倍率或文字输入；null时使用value和unit。
 )
 
 /**
  * 供分析图片展示的整张紫卡报告，汇总数值结果、提示、市场参考和融合预测。
- * 等级只有一个合法候选时才确定；数值待核对时保留词条，但不提供范围、浮动或评级。
+ * 唯一合法候选才写入 rank；参考等级仅用于词条对照。
  */
 data class RivenAnalysisReport(
     val weaponName: String, // 武器显示名称。
@@ -72,78 +73,106 @@ data class RivenAnalysisReport(
     val negativeCount: Int, // 负面词条数量。
     val positiveMultiplier: Double, // 根据正负词条数量选取的正面组合系数。
     val negativeMultiplier: Double, // 负面组合系数，存在负面词条时为负值，无负面时为0。
-    val attributes: List<RivenAnalyzedAttribute>, // 各词条的输入数值和候选等级范围。
+    val attributes: List<RivenAnalyzedAttribute>, // 各词条的输入数值和分析用范围。
     val warnings: List<String>, // 解析提示与等级反推、数值待核对等分析提示。
     val generatedAt: Long, // 报告生成时间，单位为毫秒时间戳。
     val suffix: String? = null, // 从卡面标题识别的拉丁后缀；未识别时为null。
     val marketReference: RivenMarketReference? = null, // 由命令流程后续补入的市场参考；尚未补入时为null。
     val fusionAnalysis: List<RivenFusionGroup> = emptyList(), // 当前卡面的可融合或可锁定预测，无可展示结果时为空。
+    val referenceRank: Int? = null, // 无共同合法等级时用于对照数值，不能用于同级市场匹配或融合预测。
 )
 
 @Component
 class RivenValueAnalysis(private val values: RivenValueCatalog) {
-    fun analyze(riven: ParsedRiven): RivenAnalysisReport = analyze(riven, allowInvalidValues = false)
+    private fun combinationOf(attributes: List<ParsedRivenAttribute>): RivenCombination? {
+        val positives = attributes.count { it.positive }
+        return RivenCombination.forCounts(positives, attributes.size - positives)
+    }
 
-    /** 图片识别保留已确认的词条；数值无法校准时返回待核对报告。 */
-    fun analyzeOcr(riven: ParsedRiven): RivenAnalysisReport = analyze(riven, allowInvalidValues = true)
+    private fun ParsedRivenAttribute.standardAt(rank: Int, combination: RivenCombination): Double {
+        val multiplier = if (positive) combination.positiveMultiplier else combination.negativeMultiplier
+        return definition.baseValue * DISPOSITION * multiplier * (rank + 1) / 9
+    }
 
-    /** 文字模式保留名称、方向与输入值；没有共同合法等级时不生成数值范围和浮动。 */
-    fun analyzeText(riven: ParsedRiven): RivenAnalysisReport = analyze(riven, allowInvalidValues = true)
+    private fun bounds(standard: Double) = min(standard * .9, standard * 1.1)..max(standard * .9, standard * 1.1)
 
-    private fun analyze(riven: ParsedRiven, allowInvalidValues: Boolean): RivenAnalysisReport {
-        val positives = riven.attributes.count { it.positive }
-        val negatives = riven.attributes.size - positives
+    private fun ParsedRivenAttribute.fits(limits: ClosedFloatingPointRange<Double>): Boolean {
+        val tolerance = roundingTolerance ?: if (definition.unit == RivenValueUnit.NUMBER) .501 else .051
+        return value >= limits.start - tolerance && value <= limits.endInclusive + tolerance
+    }
+
+    private fun candidateRanks(
+        attributes: List<ParsedRivenAttribute>, combination: RivenCombination, requestedRank: Int?,
+    ) = (0..8).asSequence().filter { rank ->
+        (requestedRank == null || rank == requestedRank) && attributes.all { attribute ->
+            attribute.fits(bounds(attribute.standardAt(rank, combination)))
+        }
+    }
+
+    /** OCR 候选已经过词条组合检查，只需判断是否有共同合法等级。 */
+    fun hasMatchingRank(attributes: List<ParsedRivenAttribute>, requestedRank: Int?): Boolean {
+        val combination = combinationOf(attributes) ?: return false
+        return candidateRanks(attributes, combination, requestedRank).any()
+    }
+
+    /** 图片和文字共用同一份报告。候选等级全部保留，普通和融合词条只按最高候选计算。 */
+    fun analyze(riven: ParsedRiven): RivenAnalysisReport {
         if (riven.attributes.count { RivenFusionAnalysis.isFused(it.definition.tag) } > 1) {
             throw RivenAnalysisException("一张紫卡只能有一条融合词条，请检查输入。")
         }
-        val combination = RivenCombination.forCounts(positives, negatives)
+        val combination = combinationOf(riven.attributes)
             ?: throw RivenAnalysisException("未识别到完整紫卡：应为两条或三条正面词条，至多一条负面词条。请重新截图后重试。")
-        val allRanges = riven.attributes.map { attribute ->
-            (0..8).map { rank ->
-                val multiplier = if (attribute.positive) combination.positiveMultiplier else combination.negativeMultiplier
-                val standard = attribute.definition.baseValue * DISPOSITION * multiplier * (rank + 1) / 9
-                val deviation = (attribute.value / standard - 1) * 100
-                RivenAttributeRange(
-                    rank, min(standard * .9, standard * 1.1), max(standard * .9, standard * 1.1),
-                    standard, deviation, ((attribute.value / standard - .9) / .2 * 100).coerceIn(0.0, 100.0)
-                )
+        val ranks = if (riven.valuesNeedReview) emptyList()
+        else candidateRanks(riven.attributes, combination, riven.rank).toList()
+        // 参考等级优先用指定等级。否则选能解释最多词条的等级，并列时取较高者。
+        val referenceRank = if (ranks.isEmpty() && !riven.valuesNeedReview) {
+            riven.rank ?: (8 downTo 0).maxBy { rank ->
+                riven.attributes.count { it.fits(bounds(it.standardAt(rank, combination))) }
             }
-        }
-        // 卡面经过取整：百分比/米/秒通常一位小数，初始连击按整数留容差。
-        val possible = (0..8).filter { rank ->
-            riven.attributes.indices.all { i ->
-                val range = allRanges[i][rank]
-                val tolerance = riven.attributes[i].roundingTolerance
-                    ?: if (riven.attributes[i].definition.unit == RivenValueUnit.NUMBER) .501 else .051
-                riven.attributes[i].value >= range.minimum - tolerance && riven.attributes[i].value <= range.maximum + tolerance
-            }
-        }
-        val ranks = when {
-            riven.valuesNeedReview -> emptyList()
-            riven.rank != null -> possible.filter { it == riven.rank }
-            else -> possible
-        }
-        if (ranks.isEmpty() && !allowInvalidValues) throw RivenAnalysisException(
-            "识别数值与紫卡数值范围不符。请检查正负号、小数点、等级，并发送包含全部词条的单张紫卡图片。"
-        )
+        } else null
+        val analysisRank = ranks.lastOrNull() ?: referenceRank
         val warnings = riven.warnings.toMutableList()
-        if (ranks.isEmpty()) {
-            warnings += "部分数值待核对，暂不计算理论范围、浮动和数值评级。"
-        } else if (riven.rank == null && ranks.size > 1) {
-            warnings += "卡面等级无法确定，数值可能对应 ${ranks.joinToString("、")} 级，已分别列出范围。可使用「紫卡分析 等级8」指定实际等级。"
-        } else if (riven.rank == null) warnings += "等级根据全部词条数值推算为 ${ranks.single()} 级。"
+        if (referenceRank != null) {
+            warnings += "词条没有共同合法等级，按数据源类别和参考等级 LV$referenceRank 比较。"
+        } else if (riven.valuesNeedReview) {
+            warnings += "卡面数值有多种读法，请核对。"
+        } else if (riven.rank == null && ranks.size == 1) {
+            warnings += "等级根据全部词条数值推算为 ${ranks.single()} 级。"
+        }
         if (riven.attributes.any { it.definition.unit == RivenValueUnit.NUMBER }) warnings += "初始连击等整数显示词条的浮动位置受卡面取整影响较大。"
         return RivenAnalysisReport(
-            riven.weaponName, riven.weaponSlug, riven.rivenType, DISPOSITION, ranks.singleOrNull(), ranks,
-            positives, negatives, combination.positiveMultiplier, combination.negativeMultiplier,
-            riven.attributes.mapIndexed { i, attribute ->
+            riven.weaponName,
+            riven.weaponSlug,
+            riven.rivenType,
+            DISPOSITION,
+            ranks.singleOrNull(),
+            ranks,
+            combination.positiveCount,
+            combination.negativeCount,
+            combination.positiveMultiplier,
+            combination.negativeMultiplier,
+            riven.attributes.map { attribute ->
+                val range = analysisRank?.let { rank ->
+                    val standard = attribute.standardAt(rank, combination)
+                    val limits = bounds(standard)
+                    val factor = attribute.value / standard
+                    val deviation = (factor - 1) * 100
+                    if (!deviation.isFinite()) return@let null
+                    RivenAttributeRange(
+                        rank, limits.start, limits.endInclusive, standard,
+                        deviation, ((factor - .9) / .2 * 100).coerceIn(0.0, 100.0), !attribute.fits(limits)
+                    )
+                }
                 RivenAnalyzedAttribute(
                     attribute.definition.tag, attribute.definition.name, attribute.value,
                     attribute.definition.unit.symbol, attribute.positive, attribute.definition.baseValue,
-                    ranks.map { allRanges[i][it] }, attribute.cardDisplayValue
+                    listOfNotNull(range), attribute.cardDisplayValue
                 )
             },
-            warnings, System.currentTimeMillis(), riven.suffix,
+            warnings,
+            System.currentTimeMillis(),
+            riven.suffix,
+            referenceRank = referenceRank,
         ).let { report ->
             report.copy(
                 fusionAnalysis = RivenFusionAnalysis.analyze(
