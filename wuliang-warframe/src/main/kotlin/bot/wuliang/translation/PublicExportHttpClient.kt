@@ -2,8 +2,8 @@ package bot.wuliang.translation
 
 import bot.wuliang.config.PublicExportPolicy
 import bot.wuliang.config.WarframeProperties
+import bot.wuliang.httpUtil.HttpUtil
 import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.InputStream
 import java.io.OutputStream
@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 
 /** 官方和 GitHub 导出共用连接池、超时及有界下载 */
 internal class PublicExportHttpClient(settings: WarframeProperties.ExportHttp) {
-    private val client = OkHttpClient.Builder()
+    private val client = HttpUtil.newClientBuilder()
         .connectTimeout(settings.connectTimeoutSeconds, TimeUnit.SECONDS)
         .readTimeout(settings.readTimeoutSeconds, TimeUnit.SECONDS)
         .callTimeout(settings.callTimeoutSeconds, TimeUnit.SECONDS)

@@ -4,6 +4,8 @@ import bot.wuliang.adapter.context.ExecutionContext
 import bot.wuliang.adapter.message.MessageAction
 import bot.wuliang.adapter.message.RichTextBlock
 import bot.wuliang.adapter.message.UniversalMessage
+import bot.wuliang.botLog.logUtil.LoggerUtils.logError
+import bot.wuliang.botLog.logUtil.LoggerUtils.logWarn
 import bot.wuliang.config.WARFRAME_MARKET_ITEMS_ORDERS_V2
 import bot.wuliang.config.WfMarketConfig.WF_MARKET_CACHE_KEY
 import bot.wuliang.entity.WfMarketItemEntity
@@ -12,10 +14,13 @@ import bot.wuliang.httpUtil.HttpUtil
 import bot.wuliang.jacksonUtil.JacksonUtil
 import bot.wuliang.redis.RedisService
 import bot.wuliang.utils.paginate
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.springframework.stereotype.Service
+import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 
 /** 查询市场订单并生成正文和快捷操作。 */
@@ -51,16 +56,17 @@ class MarketOrderService(
     suspend fun sendMarketItemInfo(
         context: ExecutionContext,
         item: WfMarketItemEntity,
+        query: MarketOrderQuery,
         modLevel: String? = null,
         page: Int? = null
     ) {
         val topRequested = page == null && modLevel != "满级"
         val requestedRank = modLevel?.toIntOrNull()
         var usingFallback = false
-        var orders = fetchMarketOrdersOrNotify(context, item, requestedRank, topRequested) ?: return
+        var orders = fetchMarketOrdersOrNotify(context, item, query, requestedRank, topRequested) ?: return
         if (topRequested && orders.isEmpty()) {
             usingFallback = true
-            orders = fetchMarketOrdersOrNotify(context, item, requestedRank, top = false) ?: return
+            orders = fetchMarketOrdersOrNotify(context, item, query, requestedRank, top = false) ?: return
         }
 
         val selection = selectMarketOrders(
@@ -88,6 +94,7 @@ class MarketOrderService(
      */
     private suspend fun fetchMarketOrders(
         item: WfMarketItemEntity,
+        query: MarketOrderQuery,
         requestedRank: Int?,
         top: Boolean,
     ): List<MarketOrder> = withContext(Dispatchers.IO) {
@@ -103,7 +110,8 @@ class MarketOrderService(
         val orderNodes = if (cachedOrders != null) {
             JacksonUtil.readTree(cachedOrders).toList()
         } else {
-            val json = marketApi.getJson(
+            val json = marketApi.getOrderJson(
+                query = query,
                 url = url,
                 headers = headers,
                 params = requestedRank?.let { mapOf("rank" to it) },
@@ -125,26 +133,40 @@ class MarketOrderService(
         orderNodes.map(::parseMarketOrder)
     }
 
-    /** 查询订单；遇到不支持指定等级的接口错误时发送提示并返回 null，其他错误继续抛出。 */
+    /** 处理查询失败。发送错误交给消息总线。 */
     private suspend fun fetchMarketOrdersOrNotify(
         context: ExecutionContext,
         item: WfMarketItemEntity,
+        query: MarketOrderQuery,
         requestedRank: Int?,
         top: Boolean,
     ): List<MarketOrder>? {
-        return try {
-            fetchMarketOrders(item, requestedRank, top)
+        val message = try {
+            return fetchMarketOrders(item, query, requestedRank, top)
         } catch (e: HttpUtil.HttpException) {
-            if (requestedRank != null &&
-                e.statusCode == 400 &&
-                e.responseBody.contains("app.field.unsupportedValue")
-            ) {
-                context.sender.sendText("「${item.zhName}」不支持${requestedRank}级，请输入该物品允许的等级")
-                null
-            } else {
-                throw e
+            when {
+                requestedRank != null && e.statusCode == 400 &&
+                    e.responseBody.contains("app.field.unsupportedValue") ->
+                    "「${item.zhName}」不支持${requestedRank}级，请输入该物品允许的等级"
+                e.statusCode == 429 || e.statusCode == 509 -> "无量姬短时间查询WM太多次被Ban啦，请稍后再试"
+                else -> {
+                    logWarn("WM 查询失败，物品={}，HTTP={}，耗时={}ms", item.urlName, e.statusCode, query.elapsedMillis)
+                    "WM的网络可能出了点问题，暂时无法返回数据，请稍后再试"
+                }
+            }
+        } catch (_: MarketOrderWaitException) {
+            logWarn("WM 查单等待额度超时，物品={}，耗时={}ms", item.urlName, query.elapsedMillis)
+            "无量姬查询繁忙，请等一会再试试吧~"
+        } catch (e: IOException) {
+            logError("WM 查单失败，物品={}，耗时={}ms", item.urlName, query.elapsedMillis, e)
+            when (e) {
+                is InterruptedIOException -> "无量姬查询超时了，请稍后重试"
+                is JsonProcessingException -> "无量姬暂时无法读取市场订单，请稍后重试"
+                else -> "WM的网络又抽风了，请过一会再试试吧"
             }
         }
+        context.sender.sendText(message)
+        return null
     }
 
     /** 读取卖单价格、数量、等级、可见性和卖家状态，转换为排序与分页使用的内部模型。 */

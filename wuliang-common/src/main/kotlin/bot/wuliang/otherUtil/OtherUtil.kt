@@ -45,9 +45,7 @@ class OtherUtil {
      * @param repoName 仓库名
      * @param folderPath 文件夹路径
      * @param targetFolderPath 目标文件夹路径
-     * @param accessToken GitHub访问令牌
-     * @param downloadUrlPrefix 下载URL前缀
-     * @param mirrorUrlPrefix 镜像URL前缀
+     * @param accessToken 仅用于请求 GitHub 目录清单
      * @return 是否成功与更新文件数量
      */
     suspend fun downloadFolderFromGitHub(
@@ -55,9 +53,7 @@ class OtherUtil {
         repoName: String,
         folderPath: String,
         targetFolderPath: String,
-        accessToken: String? = null,
-        downloadUrlPrefix: String = "raw.githubusercontent.com",
-        mirrorUrlPrefix: String = "https://gh.llkk.cc/"
+        accessToken: String? = null
     ): Pair<Boolean, Int> {
         val apiUrl =
             "https://api.github.com/repos/$repoOwner/$repoName/contents/${folderPath.replace(File.separator, "/")}"
@@ -78,7 +74,7 @@ class OtherUtil {
                     val downloadJobs = jsonNode.map { file ->
                         async {
                             val fileName = file["name"].textValue()
-                            var fileDownloadUrl = file["download_url"]?.textValue()
+                            val fileDownloadUrl = file["download_url"]?.textValue()
 
                             if (fileDownloadUrl == null) {
                                 // 这是一个文件夹，递归下载内容
@@ -92,14 +88,10 @@ class OtherUtil {
                                 )
                                 fileCount += count // 累加文件计数
                             } else {
-                                // 文件，使用国内镜像下载
-//                                fileDownloadUrl = fileDownloadUrl.replace("https://", mirrorUrlPrefix)
-                                fileDownloadUrl = mirrorUrlPrefix + fileDownloadUrl
-
                                 val targetFilePath = Paths.get(folderPath, fileName).toString()
 
                                 if (!fileExistsWithSameContent(targetFilePath, file["sha"].textValue())) {
-                                    downloadFile(fileDownloadUrl, targetFilePath, accessToken)
+                                    downloadFile(fileDownloadUrl, targetFilePath)
                                     fileCount += 1
                                 }
                             }
@@ -138,41 +130,18 @@ class OtherUtil {
         return false
     }
 
-    /**
-     * 下载文件
-     *
-     * @param fileUrl 文件URL
-     * @param targetFilePath 目标文件路径
-     * @param accessToken GitHub访问令牌
-     */
-    private fun downloadFile(fileUrl: String, targetFilePath: String, accessToken: String?) {
+    /** 使用 GitHub 返回的下载地址下载文件 */
+    private fun downloadFile(fileUrl: String, targetFilePath: String) {
         try {
-            val url = URL(fileUrl)
-            val connection: URLConnection = url.openConnection()
-            if (!accessToken.isNullOrEmpty()) {
-                connection.setRequestProperty("Authorization", "token $accessToken")
-            }
-
-            try {
-                connection.getInputStream().use { `in` ->
-                    // 父目录不存在则创建
-                    val targetPath = Paths.get(targetFilePath)
-                    if (!Files.exists(targetPath.parent)) {
-                        Files.createDirectories(targetPath.parent)
-                        logInfo("创建文件夹：${targetPath.parent}")
-                    }
-
-                    FileOutputStream(targetFilePath).use { out ->
-                        val buffer = ByteArray(1024)
-                        var bytesRead: Int
-                        while (`in`.read(buffer).also { bytesRead = it } != -1) {
-                            out.write(buffer, 0, bytesRead)
-                        }
-                        logInfo("文件下载成功：$targetFilePath")
-                    }
+            URL(fileUrl).openStream().use { input ->
+                val targetPath = Paths.get(targetFilePath)
+                if (!Files.exists(targetPath.parent)) {
+                    Files.createDirectories(targetPath.parent)
+                    logInfo("创建文件夹：${targetPath.parent}")
                 }
-            } catch (e: IOException) {
-                e.printStackTrace()
+
+                FileOutputStream(targetFilePath).use { out -> input.copyTo(out) }
+                logInfo("文件下载成功：$targetFilePath")
             }
         } catch (e: IOException) {
             e.printStackTrace()

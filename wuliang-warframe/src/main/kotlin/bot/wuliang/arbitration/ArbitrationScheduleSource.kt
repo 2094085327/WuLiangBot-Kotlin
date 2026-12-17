@@ -3,7 +3,7 @@ package bot.wuliang.arbitration
 import bot.wuliang.botLog.logUtil.LoggerUtils.logError
 import bot.wuliang.botLog.logUtil.LoggerUtils.logWarn
 import bot.wuliang.config.WarframeProperties
-import okhttp3.OkHttpClient
+import bot.wuliang.httpUtil.HttpUtil
 import okhttp3.Request
 import org.springframework.stereotype.Service
 import java.nio.file.Files
@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 @Service
 class ArbitrationScheduleSource(properties: WarframeProperties) {
     private val settings = properties.arbitration
-    private val client = OkHttpClient.Builder().callTimeout(settings.requestTimeoutSeconds, TimeUnit.SECONDS).build()
+    private val client = HttpUtil.newClientBuilder().callTimeout(settings.requestTimeoutSeconds, TimeUnit.SECONDS).build()
     private val cacheFile = Path.of(settings.cacheFile).toAbsolutePath()
     private var schedule: ArbitrationSchedule? = null
     private var retryAt = 0L

@@ -4,17 +4,16 @@ import bot.wuliang.aipOcr.AipOcrConstants.BAIDU_BASIC_OCR_URL
 import bot.wuliang.aipOcr.AipOcrConstants.BAIDU_OAUTH_URL
 import bot.wuliang.aipOcr.AipOcrConstants.BAIDU_POSITION_OCR_URL
 import bot.wuliang.aipOcr.AipOcrConstants.BAIDU_TOKEN_REDIS_KEY
+import bot.wuliang.httpUtil.HttpUtil
 import bot.wuliang.jacksonUtil.JacksonUtil
 import bot.wuliang.redis.RedisService
 import com.fasterxml.jackson.databind.JsonNode
 import okhttp3.FormBody
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import java.util.*
 import java.util.concurrent.TimeUnit
-import javax.annotation.PreDestroy
 
 data class OcrLine(
     val text: String,
@@ -34,7 +33,7 @@ class AipOcrClient(
     @Value("\${aip_ocr.client_secret}") var clientSecret: String,
     private val redisService: RedisService
 ) {
-    private val client = OkHttpClient.Builder()
+    private val client = HttpUtil.newClientBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(40, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
@@ -124,11 +123,5 @@ class AipOcrClient(
             if (Thread.currentThread().isInterrupted) throw error
             throw OcrUnavailableException("OCR 请求失败，请稍后重试。")
         }
-    }
-
-    @PreDestroy
-    fun close() {
-        client.dispatcher.executorService.shutdownNow()
-        client.connectionPool.evictAll()
     }
 }

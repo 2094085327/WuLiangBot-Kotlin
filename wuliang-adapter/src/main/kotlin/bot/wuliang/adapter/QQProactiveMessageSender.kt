@@ -1,13 +1,13 @@
 package bot.wuliang.adapter
 
 import bot.wuliang.adapter.message.*
+import bot.wuliang.httpUtil.HttpUtil
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.github.kloping.qqbot.Start0
 import io.github.kloping.qqbot.Starter
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.springframework.stereotype.Component
@@ -19,7 +19,7 @@ class QQProactiveMessageSender(private val starter: Starter) : ProactiveMessageS
     override val platform = "QQ"
 
     private val mapper = jacksonObjectMapper()
-    private val client = OkHttpClient.Builder()
+    private val client = HttpUtil.newClientBuilder()
         .callTimeout(8, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .followRedirects(false)
