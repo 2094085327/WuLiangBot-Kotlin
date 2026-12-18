@@ -40,7 +40,7 @@ class RivenRankingCommands(
     @Executor(action = "\\b(紫卡价格|紫卡排行|紫卡|紫卡均价)(\\s+.*)?$")
     suspend fun getRivenRanking(context: ExecutionContext, matcher: Matcher) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         rivenRankingService.refreshRanking()

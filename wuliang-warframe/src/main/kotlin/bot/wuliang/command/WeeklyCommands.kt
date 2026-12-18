@@ -34,7 +34,7 @@ class WeeklyCommands(
     @Executor(action = "\\b(科研|时光科研|深层科研)\\b")
     suspend fun getConquest(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (!redisService.hasKey(translations.cacheKey(WF_CONQUEST_KEY))) {
@@ -60,7 +60,7 @@ class WeeklyCommands(
     @Executor(action = "\\b(日历|1999日历|石榴2代|石榴电脑)\\b")
     suspend fun getCalendar(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (!redisService.hasKey(translations.cacheKey(WF_CALENDAR_KEY))) {
@@ -86,7 +86,7 @@ class WeeklyCommands(
     @Executor(action = "\\b(周常|每周任务)\\b")
     suspend fun getWeekly(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         context.sender.sendImage(weeklyImageService.imageUrl())

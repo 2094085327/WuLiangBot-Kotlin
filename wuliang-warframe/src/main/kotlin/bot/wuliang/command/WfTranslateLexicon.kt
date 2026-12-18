@@ -70,6 +70,7 @@ class WfTranslateLexicon(
             withContext(Dispatchers.IO) { if (apply) translations.update() else translations.check() }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
+            context.requestContext.markFailed()
             logError("世界状态词库操作失败", error)
             sendOperationNotice(context, "词库操作失败，保留已应用快照：${error.message}", "失败")
             return
@@ -121,8 +122,13 @@ class WfTranslateLexicon(
     @OptIn(DelicateCoroutinesApi::class)
     @AParameter
     @Executor(action = "更新词库")
-    fun upDataWfTranslateLexicon(context: ExecutionContext) {
-        GlobalScope.launch {
+    fun upDataWfTranslateLexicon(context: ExecutionContext): Job {
+        return GlobalScope.launch {
+            fun reportFailure(message: String, error: Throwable) {
+                context.requestContext.markFailed()
+                logError(message, error)
+            }
+
             if (!translations.ready) {
                 context.sender.sendText("世界状态词库尚未初始化，本次仅同步 Market 物品目录，跳过紫卡和玄骸武器目录")
             }
@@ -131,7 +137,7 @@ class WfTranslateLexicon(
                 context.sender.sendText("因本次更新数据量较大，预计花费5-10分钟不等，请耐心等待")
 
                 val marketVersions = runCatching { marketCatalogSource.getMarketCollectionVersions() }
-                    .onFailure { logError("获取 Warframe Market Collection 版本失败，跳过市场词库更新", it) }
+                    .onFailure { reportFailure("获取 Warframe Market Collection 版本失败，跳过市场词库更新", it) }
                     .getOrNull()
 
                 // 使用async并行执行插入操作
@@ -145,7 +151,7 @@ class WfTranslateLexicon(
                                 val keys = redisService.getListKey("$WF_MARKET_ITEM_LEXICON_KEY_PREFIX*")
                                 if (keys.isNotEmpty()) redisService.deleteKey(keys)
                             }
-                        }.onFailure { logError("物品词库更新失败", it) }
+                        }.onFailure { reportFailure("物品词库更新失败", it) }
                     }
                 }
                 val rivenJob = async {
@@ -160,7 +166,7 @@ class WfTranslateLexicon(
                             ) {
                                 rivenCatalogSync.sync()
                             }
-                        }.onFailure { logError("紫卡词库更新失败", it) }
+                        }.onFailure { reportFailure("紫卡词库更新失败", it) }
                     }
                 }
                 val lichJob = async {
@@ -174,7 +180,7 @@ class WfTranslateLexicon(
                             ) {
                                 wfRivenService.insertRiven(marketCatalogSource.getLichItems())
                             }
-                        }.onFailure { logError("赤毒玄骸词库更新失败", it) }
+                        }.onFailure { reportFailure("赤毒玄骸词库更新失败", it) }
                     }
                 }
                 val sisterJob = async {
@@ -188,7 +194,7 @@ class WfTranslateLexicon(
                             ) {
                                 wfRivenService.insertRiven(marketCatalogSource.getSisterItems())
                             }
-                        }.onFailure { logError("信条玄骸词库更新失败", it) }
+                        }.onFailure { reportFailure("信条玄骸词库更新失败", it) }
                     }
                 }
 

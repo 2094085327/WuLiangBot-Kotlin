@@ -35,7 +35,7 @@ class MissionCommands(
     @Executor(action = "\\b(裂缝|裂隙|钢铁裂缝|钢铁裂隙|九重天)\\b")
     suspend fun getFissures(context: ExecutionContext, matcher: Matcher) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         val fissureType = matcher.group(1)
@@ -65,7 +65,7 @@ class MissionCommands(
     @Executor(action = "突击")
     suspend fun getSortie(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (!redisService.hasKey(translations.cacheKey(WF_SORTIE_KEY))) {
@@ -90,7 +90,7 @@ class MissionCommands(
     @Executor(action = "执(?:行|刑)官")
     suspend fun getArchonHunt(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (!redisService.hasKey(translations.cacheKey(WF_ARCHONHUNT_KEY))) {
@@ -116,7 +116,7 @@ class MissionCommands(
     @Executor(action = "\\b(电波|午夜电波)\\b")
     suspend fun getNightWave(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (!redisService.hasKey(translations.cacheKey(WF_NIGHTWAVE_KEY))) {
@@ -142,7 +142,7 @@ class MissionCommands(
     @Executor(action = "\\b入侵\\b")
     suspend fun invasions(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (!redisService.hasKey(translations.cacheKey(WF_INVASIONS_KEY))) {

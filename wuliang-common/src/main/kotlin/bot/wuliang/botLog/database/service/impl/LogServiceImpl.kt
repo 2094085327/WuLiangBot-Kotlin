@@ -3,6 +3,7 @@ package bot.wuliang.botLog.database.service.impl
 import bot.wuliang.botLog.database.mapper.LogMapper
 import bot.wuliang.botLog.database.service.LogService
 import bot.wuliang.botLog.database.entity.LogEntity
+import bot.wuliang.botLog.logUtil.LoggerUtils.logError
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper
 import com.baomidou.mybatisplus.core.metadata.IPage
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl
@@ -21,7 +22,11 @@ class LogServiceImpl : ServiceImpl<LogMapper?, LogEntity?>(), LogService {
     @Autowired
     private lateinit var logMapper: LogMapper
     override fun insertLog(logParam: LogEntity) {
-        logMapper.insert(logParam)
+        try {
+            logMapper.insert(logParam)
+        } catch (error: Exception) {
+            logError("写入指令日志失败，方法={}", logParam.methodName, error)
+        }
     }
 
     override fun getLog(page: IPage<LogEntity?>): IPage<LogEntity?> {

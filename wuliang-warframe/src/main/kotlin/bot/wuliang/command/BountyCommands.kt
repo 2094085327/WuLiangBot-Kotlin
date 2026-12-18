@@ -57,13 +57,13 @@ class BountyCommands(
 
     private suspend fun send(context: ExecutionContext, group: BountyGroup?) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         val url = try {
             withContext(Dispatchers.IO) { images.imageUrl(group) }
         } catch (error: WorldStateUnavailableException) {
-            context.sender.sendText(error.message.orEmpty())
+            context.sendFailure(error.message.orEmpty())
             return
         }
         context.sender.sendImage(url)

@@ -29,7 +29,7 @@ class MarketRankingCommands(private val images: MarketRankingImageService) {
         val request = try {
             MarketRankingCommandQuery.parse(arguments)
         } catch (error: IllegalArgumentException) {
-            context.sender.sendText(error.message.orEmpty())
+            context.sendFailure(error.message.orEmpty())
             return
         }
         val url = try {
@@ -37,11 +37,11 @@ class MarketRankingCommands(private val images: MarketRankingImageService) {
         } catch (error: CancellationException) {
             throw error
         } catch (error: MarketRankingUnavailableException) {
-            context.sender.sendText(error.message.orEmpty())
+            context.sendFailure(error.message.orEmpty())
             return
         } catch (error: Exception) {
             logError("生成每日成交排行榜图片失败", error)
-            context.sender.sendText("排行榜图片暂时无法生成，请稍后再试。")
+            context.sendFailure("排行榜图片暂时无法生成，请稍后再试。")
             return
         }
         context.sender.sendImage(url)

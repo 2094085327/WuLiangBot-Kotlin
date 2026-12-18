@@ -17,5 +17,5 @@ import java.time.LocalDateTime
 interface LogMapper : BaseMapper<LogEntity?> {
     fun selectLogByTime(@Param("timeRanges") timeRanges: MutableList<Map<String, LocalDateTime>>): List<LogEntity>
 
-    fun selectLogList(page: IPage<LogEntity>, logEntity: LogEntity): IPage<LogEntity>
+    fun selectLogList(page: IPage<LogEntity>, @Param("logEntity") logEntity: LogEntity): IPage<LogEntity>
 }

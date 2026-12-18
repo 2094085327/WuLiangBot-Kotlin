@@ -28,7 +28,7 @@ class MarketTrendCommands(private val images: MarketTrendImageService) {
         val request = try {
             MarketTrendCommandQuery.parse(arguments)
         } catch (error: IllegalArgumentException) {
-            context.sender.sendText(error.message.orEmpty())
+            context.sendFailure(error.message.orEmpty())
             return
         }
         val url = try {
@@ -36,11 +36,11 @@ class MarketTrendCommands(private val images: MarketTrendImageService) {
         } catch (error: CancellationException) {
             throw error
         } catch (error: MarketTrendUnavailableException) {
-            context.sender.sendText(error.message.orEmpty())
+            context.sendFailure(error.message.orEmpty())
             return
         } catch (error: Exception) {
             logError("生成WM成交走势图片失败", error)
-            context.sender.sendText("走势图片暂时无法生成，请稍后再试。")
+            context.sendFailure("走势图片暂时无法生成，请稍后再试。")
             return
         }
         try {
@@ -49,7 +49,7 @@ class MarketTrendCommands(private val images: MarketTrendImageService) {
             throw error
         } catch (error: Exception) {
             logError("发送WM成交走势图片失败", error)
-            context.sender.sendText("走势图发送失败，请稍后再试。")
+            context.sendFailure("走势图发送失败，请稍后再试。")
         }
     }
 }

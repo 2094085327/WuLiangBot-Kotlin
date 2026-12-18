@@ -96,7 +96,7 @@ class WarframeReferenceCommands(
     @Executor(action = "(?i)\\b翻译 (.*)\\b")
     suspend fun translation(context: ExecutionContext, matcher: Matcher) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         val inputText = matcher.group(1).trim()
