@@ -22,7 +22,11 @@ internal class EventSections(private val display: WorldStateDisplay) {
                 display.date(v["Activation"]),
                 display.date(v["Expiry"])
             )
-        } + display.current(root, "Alerts", now).mapIndexed { i, v ->
+        } + alerts(root, now)
+    )
+
+    fun alerts(root: JsonNode, now: Long): List<WorldEntry> =
+        display.current(root, "Alerts", now).mapIndexed { i, v ->
             val m = v.path("MissionInfo")
             WorldEntry(
                 "alert-$i",
@@ -33,7 +37,7 @@ internal class EventSections(private val display: WorldStateDisplay) {
                 activation = display.date(v["Activation"]),
                 expiry = display.date(v["Expiry"])
             )
-        })
+        }
 
     /** 组装当前有效的每日特惠与商店闪购，过滤隐藏商品并展示价格和库存信息。 */
     fun deals(root: JsonNode, now: Long): WorldSection = WorldSection(

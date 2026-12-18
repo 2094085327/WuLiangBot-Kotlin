@@ -32,11 +32,14 @@ data class WeaponRotationReport(
 @Service
 class WikiWeaponRotationSource(properties: WarframeProperties, private val redis: RedisService) {
     private val settings = properties.wikiRotation
-    private val client = HttpUtil.newClientBuilder().callTimeout(settings.requestTimeoutSeconds, TimeUnit.SECONDS).build()
+    private val client =
+        HttpUtil.newClientBuilder().callTimeout(settings.requestTimeoutSeconds, TimeUnit.SECONDS).build()
     private val mapper = jacksonObjectMapper()
     private val apiUrl = requireNotNull(settings.baseUrl.toHttpUrl().resolve("/api.php"))
 
-    private data class Cached(val page: WikiWeaponPage, val fetchedAt: Long, val periodStart: Long)
+    private data class Cached(val page: WikiWeaponPage, val fetchedAt: Long, val periodStart: Long) {
+        fun awaitingUpdate() = page.updatedAt < periodStart
+    }
 
     private val sourceHash = MessageDigest.getInstance("SHA-256")
         .digest(settings.baseUrl.trimEnd('/').toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
@@ -56,7 +59,7 @@ class WikiWeaponRotationSource(properties: WarframeProperties, private val redis
         }
     }
 
-    /** 校验内存及 Redis 缓存所属轮次，按刷新间隔获取新报告；失败时仅在允许时限内回退。 */
+    /** 本期 Wiki 记录复用到换期。仅在页面尚未更新时按间隔复查。 */
     private fun cachedReport(kind: WeaponRotationKind): WeaponRotationReport {
         val now = System.currentTimeMillis()
         val period = kind.period(now)
@@ -97,12 +100,12 @@ class WikiWeaponRotationSource(properties: WarframeProperties, private val redis
                 logWarn("{} Wiki 轮换数据获取失败：{}", kind.title, error.message, error)
                 return fallback(kind, latest, failedAt)
             }
-            val freshPeriod = kind.period(fresh.fetchedAt)
-            val ttlMillis =
-                minOf(TimeUnit.SECONDS.toMillis(settings.staleSeconds), freshPeriod.expiry - fresh.fetchedAt)
+            // 跨期返回的请求只持有上一期的锁，不能覆盖新一期的缓存。
+            if (fresh.periodStart != period.activation) return render(kind, fresh, fresh.fetchedAt, false)
+            val ttlMillis = retentionMillis(fresh, period)
             // JSON 字符串避免 Redis 的多态序列化绑定私有缓存类及集合的 JVM 类型。
             redis.setValueWithExpiry(
-                cacheKey(kind, fresh.periodStart),
+                key,
                 mapper.writeValueAsString(fresh),
                 ttlMillis,
                 TimeUnit.MILLISECONDS
@@ -151,9 +154,10 @@ class WikiWeaponRotationSource(properties: WarframeProperties, private val redis
         val raw = redis.getValueOrThrow(key) ?: return null
         return try {
             val value = mapper.readValue(raw as String, Cached::class.java)
+            val period = kind.period(now)
             require(
-                value.periodStart == kind.period(now).activation && value.fetchedAt in value.periodStart..now &&
-                        now - value.fetchedAt < TimeUnit.SECONDS.toMillis(settings.staleSeconds)
+                value.periodStart == period.activation && value.fetchedAt in value.periodStart..now &&
+                        now - value.fetchedAt < retentionMillis(value, period)
             ) { "缓存已超出本期有效范围" }
             require(
                 value.page.batches.keys == if (kind == WeaponRotationKind.CODA) setOf(
@@ -171,9 +175,15 @@ class WikiWeaponRotationSource(properties: WarframeProperties, private val redis
         }
     }
 
-    /** 判断缓存记录距 [now] 是否仍在配置的正常刷新间隔内。 */
+    /** 已确认的本期记录保留到换期，待更新记录只在短期内允许回退。 */
+    private fun retentionMillis(value: Cached, period: WeaponRotationPeriod): Long {
+        val remaining = period.expiry - value.fetchedAt
+        return if (value.awaitingUpdate()) minOf(remaining, TimeUnit.SECONDS.toMillis(settings.staleSeconds))
+        else remaining
+    }
+
     private fun isFresh(value: Cached, now: Long) =
-        now - value.fetchedAt < TimeUnit.SECONDS.toMillis(settings.cacheSeconds)
+        !value.awaitingUpdate() || now - value.fetchedAt < TimeUnit.SECONDS.toMillis(settings.cacheSeconds)
 
     /** 在允许的旧数据有效期内生成带过期说明的报告，不能回退时生成不可用报告。 */
     private fun fallback(
@@ -181,8 +191,9 @@ class WikiWeaponRotationSource(properties: WarframeProperties, private val redis
         message: String = "暂时无法获取 Wiki 社区轮换记录，请稍后重试",
         cacheNote: String = "获取失败，暂时使用本期缓存"
     ): WeaponRotationReport {
-        if (value != null && value.periodStart == kind.period(now).activation &&
-            now - value.fetchedAt < TimeUnit.SECONDS.toMillis(settings.staleSeconds)
+        val period = kind.period(now)
+        if (value != null && value.periodStart == period.activation &&
+            now - value.fetchedAt < retentionMillis(value, period)
         ) return render(kind, value, now, true, cacheNote)
         return unavailable(kind, now, message)
     }
@@ -205,7 +216,7 @@ class WikiWeaponRotationSource(properties: WarframeProperties, private val redis
         cacheNote: String = "获取失败，暂时使用本期缓存"
     ): WeaponRotationReport {
         val period = kind.period(now)
-        val awaitingUpdate = value.page.updatedAt < period.activation
+        val awaitingUpdate = value.awaitingUpdate()
         val note = listOfNotNull(
             "数据来自 Warframe Wiki 玩家报告",
             if (awaitingUpdate) "页面最近修订早于本期开始，以下为已有记录，本期加成待更新" else null,

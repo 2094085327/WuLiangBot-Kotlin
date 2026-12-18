@@ -12,8 +12,11 @@ import bot.wuliang.moudles.Sortie
 import bot.wuliang.redis.RedisService
 import bot.wuliang.translation.PublicExportService
 import bot.wuliang.utils.TimeUtils.parseDuration
+import bot.wuliang.worldstate.model.AlertReport
 import bot.wuliang.worldstate.parser.*
+import bot.wuliang.worldstate.presentation.EventSections
 import bot.wuliang.worldstate.presentation.MissionResponseMapper
+import bot.wuliang.worldstate.presentation.WorldStateDisplay
 import bot.wuliang.worldstate.source.WorldStateSource
 import com.fasterxml.jackson.databind.JsonNode
 import org.springframework.stereotype.Service
@@ -27,6 +30,15 @@ class MissionQueryService(
     private val translations: PublicExportService,
     private val mapper: MissionResponseMapper,
 ) {
+    /** 只组装世界状态中的警报，优先展示即将结束的任务。 */
+    fun getAlerts(): AlertReport {
+        val snapshot = source.snapshot()
+        val now = System.currentTimeMillis()
+        val display = WorldStateDisplay(translations.index(), translations::name)
+        val alerts = EventSections(display).alerts(snapshot.data, now).sortedBy { it.expiry }
+        return AlertReport(alerts, now, snapshot.isStaleAt(now))
+    }
+
     /** 显式刷新当前突击；没有有效任务时移除上一轮缓存。 */
     fun refreshSortie(records: JsonNode): Sortie? = cacheSortie(records, "Variants", WF_SORTIE_KEY)
 

@@ -37,7 +37,7 @@ class WorldPanelAssembler(
         val syndicates = BountyParser.currentSyndicates(root, now)
         return WorldPanel(
             fetchedAt = snapshot.fetchedAt, worldTime = root.path("Time").asLong() * 1000, serverTime = now,
-            stale = snapshot.stale || now - root.path("Time").asLong() * 1000 > 600_000,
+            stale = snapshot.isStaleAt(now),
             cycles = WorldStateCycles.parse(root, now),
             sections = listOf(
                 missions.fissures(root, now),

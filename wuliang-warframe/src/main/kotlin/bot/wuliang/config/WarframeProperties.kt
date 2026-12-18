@@ -58,8 +58,12 @@ class WarframeProperties {
 
     class WikiRotation {
         var baseUrl = "https://wiki.warframe.com/w/"
+
+        /** Wiki 尚未更新本期记录时的复查间隔。本期记录直接缓存到换期。 */
         var cacheSeconds = 900L
         var retrySeconds = 60L
+
+        /** 待更新记录在复查失败时可保留的总时长。 */
         var staleSeconds = 3600L
         var requestTimeoutSeconds = 20L
     }
