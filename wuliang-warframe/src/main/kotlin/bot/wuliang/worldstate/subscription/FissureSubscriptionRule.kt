@@ -3,8 +3,8 @@ package bot.wuliang.worldstate.subscription
 import bot.wuliang.translation.PublicExportIndex
 import bot.wuliang.translation.PublicExportService
 import bot.wuliang.translation.WorldStateCatalog
-import bot.wuliang.worldstate.model.WorldSnapshot
 import bot.wuliang.worldstate.parser.FissureParser
+import bot.wuliang.worldstate.source.WorldStateSource
 import org.springframework.stereotype.Component
 import java.lang.ref.WeakReference
 import java.text.Normalizer
@@ -49,7 +49,10 @@ internal enum class FissureMode(
 private enum class FissureField { MODE, PLANET, NODE, ERA, MISSION }
 
 @Component
-internal class FissureSubscriptionRule(private val translations: PublicExportService) : WorldStateSubscriptionRule {
+internal class FissureSubscriptionRule(
+    private val translations: PublicExportService,
+    private val source: WorldStateSource,
+) : WorldStateSubscriptionRule {
     override val kind = "fissure"
     override val mainTopic = "虚空裂缝"
     override val topics = listOf(
@@ -97,8 +100,10 @@ internal class FissureSubscriptionRule(private val translations: PublicExportSer
 
     override fun describe(condition: String): String = catalog().describe(condition)
 
-    override fun prepare(snapshot: WorldSnapshot, now: Long): WorldStateSubscriptionMatcher {
-        if (!translations.ready) return WorldStateSubscriptionMatcher { emptyList() }
+    override fun prepare(now: Long, cachedOnly: Boolean): WorldStateSubscriptionMatcher? {
+        if (!translations.ready) return null
+        val snapshot = if (cachedOnly) source.cachedSnapshot() ?: return null else source.snapshot()
+        if (snapshot.stale) return null
         val catalog = catalog()
         val records = FissureParser.parse(snapshot.data.path("ActiveMissions"), false, now) +
                 FissureParser.parse(snapshot.data.path("VoidStorms"), true, now)
@@ -227,20 +232,20 @@ private class FissureSubscriptionCatalog(index: PublicExportIndex) {
             add(Option(FissureField.MISSION, mission, label), alias, label, index.name(nameKey, "en"), mission)
         }
 
-        for (region in regions) {
-            val planetId = planetId(region.planet)
-            val nodeId = identifier(region.id)
+        for ((id, planet, missionType, missionName) in regions) {
+            val planetId = planetId(planet)
+            val nodeId = identifier(id)
             // 从节点字段取星球译名，避免 Void 等英文短名的反查歧义。
-            val planetName = index.field(region.id, "systemName") ?: index.name(region.planet)
-            val nodeName = index.name(region.id)
-            val declaredMission = region.missionType?.let(::identifier).orEmpty()
-            val mission = railjackMissions[identifier(region.missionName.orEmpty())] ?: declaredMission
+            val planetName = index.field(id, "systemName") ?: index.name(planet)
+            val nodeName = index.name(id)
+            val declaredMission = missionType?.let(::identifier).orEmpty()
+            val mission = railjackMissions[identifier(missionName.orEmpty())] ?: declaredMission
             nodes[nodeId] = Node(planetId, mission, "$nodeName ($planetName)")
 
             // 保留全部节点供世界状态展示，但只注册裂缝支持的任务节点，避免用名称或 ID 绕过限制。
             if (mission !in missions) continue
-            add(Option(FissureField.PLANET, planetId, planetName), planetName, index.name(region.planet, "en"))
-            add(Option(FissureField.NODE, nodeId, nodeName), nodeName, index.name(region.id, "en"), region.id)
+            add(Option(FissureField.PLANET, planetId, planetName), planetName, index.name(planet, "en"))
+            add(Option(FissureField.NODE, nodeId, nodeName), nodeName, index.name(id, "en"), id)
         }
         maxAliasWords = aliases.keys.maxOf { name -> name.count { it == ' ' } + 1 }
         labels = aliases.values.flatten().associate { (field, id, label) -> (field to id) to label }

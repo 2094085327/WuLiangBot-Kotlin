@@ -152,11 +152,33 @@
         status = IF(status = 'CANCELED' AND attempts &lt; 3 AND due_at &lt; expires_at, 'PENDING', status)
     </insert>
 
+    <!-- Long.MAX_VALUE 表示等待后续快照确认结束。结束后沿用普通通知的过期和清理流程。 -->
+    <sql id="openEndedExpiry">9223372036854775807</sql>
+
+    <update id="closeMissingEvents">
+        UPDATE wf_subscription_notification SET expires_at = #{now}
+        WHERE kind = #{kind} AND expires_at = <include refid="openEndedExpiry"/>
+        <if test="!activeIds.isEmpty()">
+            AND event_id NOT IN
+            <foreach collection="activeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+    </update>
+
+    <sql id="confirmedEvents">
+        AND (expires_at &lt; <include refid="openEndedExpiry"/>
+        <if test="!confirmed.isEmpty()">
+            OR kind IN
+            <foreach collection="confirmed" item="kind" open="(" separator="," close=")">#{kind}</foreach>
+        </if>
+        )
+    </sql>
+
     <select id="nextNotification" resultMap="notification">
         SELECT
         <include refid="notificationColumns"/>
         FROM wf_subscription_notification
         WHERE status = 'PENDING' AND expires_at &gt; #{now}
+        <include refid="confirmedEvents"/>
         ORDER BY due_at, id LIMIT 1
     </select>
 
@@ -168,6 +190,7 @@
         AND target_type = #{target.type} AND target_openid = #{target.openId}
         AND subscriber_openid = #{target.subscriberOpenId}
         AND due_at &lt;= #{now} AND expires_at &gt; #{now}
+        <include refid="confirmedEvents"/>
         ORDER BY due_at, id LIMIT #{limit}
     </select>
 

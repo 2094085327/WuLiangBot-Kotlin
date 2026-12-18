@@ -56,6 +56,8 @@ internal class WorldStateSubscriptionStore(
     private val notificationChanges = Channel<Unit>(Channel.CONFLATED)
     private val subscriptionChanges = Channel<Unit>(Channel.CONFLATED)
     private val notificationCollection = Mutex()
+    // 仅在收集锁内读写。重启后必须先取得新快照，才能领取没有固定结束时间的通知。
+    private val confirmedUntil = mutableMapOf<String, Long>()
     private val transactions = TransactionTemplate(transactionManager).apply { timeout = 5 }
 
     /**
@@ -127,6 +129,14 @@ internal class WorldStateSubscriptionStore(
         changed
     }
 
+    fun confirmActiveEvents(kind: String, matcher: OpenEndedSubscriptionMatcher, now: Long) {
+        // 多人订阅触发即时检查时，同一份缓存只需核对一次队列。
+        if (confirmedUntil[kind] == matcher.confirmedUntil) return
+        confirmedUntil.remove(kind)
+        mapper.closeMissingEvents(kind, matcher.activeEventIds, now)
+        confirmedUntil[kind] = matcher.confirmedUntil
+    }
+
     fun enqueue(notifications: List<SubscriptionNotification>) {
         if (notifications.isEmpty()) return
         mapper.enqueue(notifications)
@@ -164,9 +174,10 @@ internal class WorldStateSubscriptionStore(
     suspend fun nextBatch(select: (List<QueuedNotification>) -> List<QueuedNotification>): QueuedNotificationBatch? =
         notificationCollection.withLock {
             val now = System.currentTimeMillis()
-            val first = mapper.nextNotification(now) ?: return@withLock null
+            val confirmed = confirmedUntil.filterValues { it > now }.keys
+            val first = mapper.nextNotification(now, confirmed) ?: return@withLock null
             if (first.dueAt > now) return@withLock QueuedNotificationBatch(first.dueAt, emptyList())
-            val candidates = mapper.dueNotifications(first.target, now, SubscriptionNotificationDigest.MAX_ITEMS)
+            val candidates = mapper.dueNotifications(first.target, now, SubscriptionNotificationDigest.MAX_ITEMS, confirmed)
             val selected = select(candidates)
             if (selected.isEmpty()) return@withLock QueuedNotificationBatch(now, emptyList())
             val claimed = transactions.execute {

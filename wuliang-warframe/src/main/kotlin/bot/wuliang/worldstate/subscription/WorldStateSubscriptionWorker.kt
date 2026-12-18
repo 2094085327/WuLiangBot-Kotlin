@@ -3,7 +3,6 @@ package bot.wuliang.worldstate.subscription
 import bot.wuliang.adapter.message.ProactiveMessageSender
 import bot.wuliang.adapter.message.ProactiveSendResult
 import bot.wuliang.adapter.message.ProactiveSendStatus
-import bot.wuliang.worldstate.source.WorldStateSource
 import kotlinx.coroutines.*
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
@@ -15,7 +14,6 @@ import kotlin.time.Duration.Companion.milliseconds
 
 @Component
 internal class WorldStateSubscriptionWorker(
-    private val source: WorldStateSource,
     private val store: WorldStateSubscriptionStore,
     rules: List<WorldStateSubscriptionRule>,
     senders: List<ProactiveMessageSender>,
@@ -83,20 +81,28 @@ internal class WorldStateSubscriptionWorker(
     }
 
     private suspend fun checkWorldState(cachedOnly: Boolean) {
-        val cached = if (cachedOnly) source.cachedSnapshot() ?: return else null
-        val activeRules = rulesByKind.values.filter { store.hasSubscriptions(it.kind) }
-        if (activeRules.isEmpty()) return
-        val snapshot = cached ?: source.snapshot()
-        if (snapshot.stale) return
+        // 各玩法独立准备数据。上游超时或缓存失效只跳过对应玩法，不占用通知领取锁。
+        val matchers = rulesByKind.values.mapNotNull { rule ->
+            try {
+                if (!store.hasSubscriptions(rule.kind)) return@mapNotNull null
+                rule.prepare(System.currentTimeMillis(), cachedOnly)?.let { rule.kind to it }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                logger.warn("订阅类型 {} 数据准备失败，异常类型 {}", rule.kind, error.javaClass.simpleName)
+                null
+            }
+        }
+        if (matchers.isEmpty()) return
         val now = System.currentTimeMillis()
         store.collectNotifications {
-            for (rule in activeRules) {
+            for ((kind, matcher) in matchers) {
                 try {
-                    collectMatches(rule.kind, rule.prepare(snapshot, now), now)
+                    collectMatches(kind, matcher, now)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    logger.warn("订阅类型 {} 匹配失败，异常类型 {}", rule.kind, error.javaClass.simpleName)
+                    logger.warn("订阅类型 {} 匹配失败，异常类型 {}", kind, error.javaClass.simpleName)
                 }
             }
         }
@@ -110,6 +116,10 @@ internal class WorldStateSubscriptionWorker(
      * @param now 本轮时间，只有已经开始且尚未结束的事件可以入队。
      */
     private suspend fun collectMatches(kind: String, matcher: WorldStateSubscriptionMatcher, now: Long) {
+        if (matcher is OpenEndedSubscriptionMatcher) {
+            if (matcher.confirmedUntil <= now) return
+            store.confirmActiveEvents(kind, matcher, now)
+        }
         var lastSubscription: WorldStateSubscription? = null
         var condition: String? = null
         var events = emptyList<WorldStateSubscriptionEvent>()

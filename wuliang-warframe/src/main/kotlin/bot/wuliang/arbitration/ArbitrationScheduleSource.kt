@@ -17,10 +17,14 @@ class ArbitrationScheduleSource(properties: WarframeProperties) {
     private val settings = properties.arbitration
     private val client = HttpUtil.newClientBuilder().callTimeout(settings.requestTimeoutSeconds, TimeUnit.SECONDS).build()
     private val cacheFile = Path.of(settings.cacheFile).toAbsolutePath()
+    @Volatile
     private var schedule: ArbitrationSchedule? = null
     private var retryAt = 0L
 
     data class Snapshot(val schedule: ArbitrationSchedule)
+
+    /** 订阅变更时只读已发布的内存排期 */
+    fun cachedSnapshot(now: Long): Snapshot? = schedule?.takeIf { it.covers(now) }?.let(::Snapshot)
 
     @Synchronized
     fun snapshot(now: Long): Snapshot {

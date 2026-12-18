@@ -60,11 +60,17 @@ internal interface WorldStateSubscriptionMapper {
     fun cancellationMarkedNotifications(@Param("ids") ids: List<Long>): List<Long>
 
     fun enqueue(@Param("notifications") notifications: List<SubscriptionNotification>)
-    fun nextNotification(@Param("now") now: Long): QueuedNotification?
+    fun closeMissingEvents(
+        @Param("kind") kind: String,
+        @Param("activeIds") activeIds: List<String>,
+        @Param("now") now: Long,
+    )
+    fun nextNotification(@Param("now") now: Long, @Param("confirmed") confirmed: Set<String>): QueuedNotification?
     fun dueNotifications(
         @Param("target") target: ProactiveMessageTarget,
         @Param("now") now: Long,
         @Param("limit") limit: Int,
+        @Param("confirmed") confirmed: Set<String>,
     ): List<QueuedNotification>
 
     fun lockNotifications(@Param("ids") ids: List<Long>, @Param("now") now: Long): List<QueuedNotification>

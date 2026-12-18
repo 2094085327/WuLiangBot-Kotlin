@@ -25,6 +25,13 @@ internal object ExportObjectProjection {
                 node["type"]?.let { result.set<JsonNode>("type", it.deepCopy()) }
                 node["itemCount"]?.let { result.set<JsonNode>("itemCount", it.deepCopy()) }
             }
+            // 入侵按蓝图配方关联武器部件。只保留部件 ID，不常驻整份材料表。
+            if (id.startsWith("/lotus/types/recipes/weapons/") && node.has("ingredients")) {
+                for (ingredient in node.path("ingredients")) {
+                    val item = ingredient.path("ItemType").asText("")
+                    if (item.contains("/Weapons/WeaponParts/")) result.withArray("weaponParts").add(item)
+                }
+            }
             if (id.startsWith("/lotus/upgrades/mods/randomized/")) {
                 node["upgradeEntries"]?.let { entries ->
                     result.set<JsonNode>(
