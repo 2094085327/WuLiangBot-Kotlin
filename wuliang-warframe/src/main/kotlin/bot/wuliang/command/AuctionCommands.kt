@@ -48,7 +48,7 @@ class AuctionCommands(
     @Executor(action = "(?i)\\b(wr|wmr)\\s*(\\S+.*)$")
     suspend fun getRiven(context: ExecutionContext, matcher: Matcher) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         val generation = translations.cacheKey(bot.wuliang.config.WfMarketConfig.WF_RIVEN_RESULT_KEY_PREFIX)
@@ -78,18 +78,18 @@ class AuctionCommands(
                 val suggestions = resolution.suggestions
                     .joinToString("、") { it.zhName.ifBlank { it.enName } }
                     .ifBlank { "暂无相近词条" }
-                context.sender.sendText("无法识别紫卡词条，可能的紫卡词条：$suggestions")
+                context.sendFailure("无法识别紫卡词条，可能的紫卡词条：$suggestions")
                 return
             }
 
             is RivenCriteriaResolution.AmbiguousAttribute -> {
                 val candidates = resolution.candidates.joinToString("、") { it.zhName.ifBlank { it.enName } }
-                context.sender.sendText("紫卡词条存在歧义，请输入更完整的名称：$candidates")
+                context.sendFailure("紫卡词条存在歧义，请输入更完整的名称：$candidates")
                 return
             }
 
             is RivenCriteriaResolution.ConflictingNegativeAttributes -> {
-                context.sender.sendText("每次查询只能指定一个负词条条件")
+                context.sendFailure("每次查询只能指定一个负词条条件")
                 return
             }
         }
@@ -97,7 +97,7 @@ class AuctionCommands(
         val rivenJson = marketAuctionSource.getRivenAuctionsJson(criteria)
 
         if (rivenJson == null) {
-            context.sender.sendText(WarframeRespEnum.SEARCH_ERROR.message)
+            context.sendFailure(WarframeRespEnum.SEARCH_ERROR.message)
             return
         }
 
@@ -133,7 +133,7 @@ class AuctionCommands(
     @Executor(action = "(?i)\\bwl\\s*(\\S+.*)$")
     suspend fun getLich(context: ExecutionContext, matcher: Matcher) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         val generation = translations.cacheKey(WF_LICHORDER_KEY)
@@ -173,7 +173,7 @@ class AuctionCommands(
             )
 
             if (lichJson == null) {
-                context.sender.sendText(WarframeRespEnum.SEARCH_ERROR.message)
+                context.sendFailure(WarframeRespEnum.SEARCH_ERROR.message)
                 return
             }
 

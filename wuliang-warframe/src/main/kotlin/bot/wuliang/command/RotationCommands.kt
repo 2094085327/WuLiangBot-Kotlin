@@ -35,7 +35,7 @@ class RotationCommands(
     @Executor(action = "钢铁")
     suspend fun getSteelPath(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         val imgData = WebImgUtil.ImgData(
@@ -56,7 +56,7 @@ class RotationCommands(
     @Executor(action = "\\b(本周灵化|这周灵化|灵化|回廊|钢铁回廊|本周回廊)\\b")
     suspend fun incarnon(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (!redisService.hasKey(translations.cacheKey(WF_INCARNON_KEY))) {
@@ -82,11 +82,11 @@ class RotationCommands(
     @Executor(action = "\\b(双衍|双衍平原|双衍状态|双衍平原状态|回廊状态|虚空平原状态|复眠螺旋|复眠螺旋状态|王境状态)\\b")
     suspend fun moodSpirals(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (moodSpiralService.getMoodSpirals() == null) {
-            context.sender.sendText(WarframeRespEnum.SPIRALS_ERROR.message)
+            context.sendFailure(WarframeRespEnum.SPIRALS_ERROR.message)
             return
         }
         // 生成和发送图像
@@ -109,7 +109,7 @@ class RotationCommands(
     @Executor(action = "\\b(结合仪式|结合|结合目标|大黄脸)\\b")
     suspend fun sanctuarySynthesisTargets(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (!redisService.hasKey(translations.cacheKey(WF_SIMARIS_KEY))) {

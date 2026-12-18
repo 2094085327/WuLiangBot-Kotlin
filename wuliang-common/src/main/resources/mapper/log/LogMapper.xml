@@ -11,7 +11,7 @@
                event_type,
                group_id,
                user_id,
-               bot_id,
+               success,
                cost_time,
                create_time
         from bot_log
@@ -51,6 +51,9 @@
         </if>
         <if test="logEntity.userId != null">
             AND user_id = #{logEntity.userId}
+        </if>
+        <if test="logEntity.success != null">
+            AND success = #{logEntity.success}
         </if>
         <if test="logEntity.costTime != null">
             AND cost_time = #{logEntity.costTime}

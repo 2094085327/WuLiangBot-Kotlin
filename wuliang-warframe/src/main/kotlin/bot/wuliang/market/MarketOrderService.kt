@@ -165,7 +165,7 @@ class MarketOrderService(
                 else -> "WM的网络又抽风了，请过一会再试试吧"
             }
         }
-        context.sender.sendText(message)
+        context.sendFailure(message)
         return null
     }
 

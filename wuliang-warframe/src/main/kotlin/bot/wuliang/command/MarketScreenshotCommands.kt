@@ -48,11 +48,11 @@ class MarketScreenshotCommands(
     suspend fun getWmPrice(context: ExecutionContext) {
         val imageMessages = context.directOrQuotedImages()
         if (imageMessages.size > 2) {
-            context.sender.sendText("单次查询图片上限为2张")
+            context.sendFailure("单次查询图片上限为2张")
             return
         }
         if (sessions.isBusy(context.requestContext)) {
-            context.sender.sendText("上一批部件正在查询，请稍候。")
+            context.sendFailure("上一批部件正在查询，请稍候。")
             return
         }
         rivenSessions.cancel(context.requestContext)
@@ -106,7 +106,7 @@ class MarketScreenshotCommands(
     private suspend fun process(context: ExecutionContext, pictures: List<BotMessage.Image>) {
         val token = sessions.acquire(context.requestContext)
         if (token == null) {
-            context.sender.sendText("上一批部件正在查询，请稍候。")
+            context.sendFailure("上一批部件正在查询，请稍候。")
             return
         }
         try {
@@ -117,10 +117,10 @@ class MarketScreenshotCommands(
         } catch (error: CancellationException) {
             throw error
         } catch (error: OcrUnavailableException) {
-            context.sender.sendText(error.message.orEmpty())
+            context.sendFailure(error.message.orEmpty())
         } catch (error: Exception) {
             logError("部件截图价格查询失败", error)
-            context.sender.sendText("部件价格查询暂时失败，请稍后重新发送「部件」和图片。")
+            context.sendFailure("部件价格查询暂时失败，请稍后重新发送「部件」和图片。")
         } finally {
             sessions.release(context.requestContext, token)
         }
@@ -143,12 +143,12 @@ class MarketScreenshotCommands(
             }
         }
         if (wordsList.isEmpty()) {
-            context.sender.sendText("未识别到任何部件名称，请重新发送尽可能清晰的部件售卖图")
+            context.sendFailure("未识别到任何部件名称，请重新发送尽可能清晰的部件售卖图")
             return
         }
         val wfMarketItemEntityList = wfMarketItemService.selectListZhNameList(wordsList)
         if (wfMarketItemEntityList.isNullOrEmpty()) {
-            context.sender.sendText("未查询到任何匹配的部件，请重新发送尽可能清晰的部件售卖图")
+            context.sendFailure("未查询到任何匹配的部件，请重新发送尽可能清晰的部件售卖图")
             return
         }
         context.sender.sendText("正在查询 ${wfMarketItemEntityList.size} 个部件的 WM 最低售价，请耐心等待...")

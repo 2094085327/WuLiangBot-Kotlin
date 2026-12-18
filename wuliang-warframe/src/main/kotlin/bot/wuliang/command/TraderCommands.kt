@@ -39,7 +39,7 @@ class TraderCommands(
     @Executor(action = "奸商")
     suspend fun findVoidTrader(context: ExecutionContext) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (!redisService.hasKey(translations.cacheKey(WF_VOIDTRADER_KEY))) {
@@ -49,7 +49,7 @@ class TraderCommands(
 
         val voidTraderList = redisService.getValueTyped<List<VoidTrader>>(translations.cacheKey(WF_VOIDTRADER_KEY))
         if (voidTraderList.isNullOrEmpty()) {
-            context.sender.sendText("糟糕OωO，虚空商人不见了，请联系管理员进行检查")
+            context.sendFailure("糟糕OωO，虚空商人不见了，请联系管理员进行检查")
             return
         }
 

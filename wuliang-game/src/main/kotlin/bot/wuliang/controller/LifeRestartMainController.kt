@@ -64,7 +64,7 @@ class LifeRestartMainController @Autowired constructor(
         // 初始化游戏数据
         val fetchResp = restartUtil.getFetchData()
         if (fetchResp.code != RestartRespEnum.SUCCESS.code) {
-            context.sender.sendText(fetchResp.message!!)
+            context.sendFailure(fetchResp.message!!)
             return
         }
 
@@ -107,19 +107,19 @@ class LifeRestartMainController @Autowired constructor(
 
         val errorState = restartUtil.errorState(userInfo, LifeRestartUtil.OperationType.CHOOSE_TALENT)
         if (errorState.code != RestartRespEnum.SUCCESS.code) {
-            context.sender.sendText(errorState.message!!)
+            context.sendFailure(errorState.message!!)
             return
         }
 
         val talentInput = matcher.group(1)
         if (!restartUtil.isTalentFormatValid(talentInput)) {
-            context.sender.sendText(RestartRespEnum.TALENT_FORMAT_ERROR.message)
+            context.sendFailure(RestartRespEnum.TALENT_FORMAT_ERROR.message)
             return
         }
         when (restartUtil.talentCheck(talentInput, userInfo!!)) {
-            TALENT_SELECT_NOT_COMPLETE ->context.sender.sendText("要选满 ${userInfo.talentSelectLimit} 个不同的天赋,请重新选择")
+            TALENT_SELECT_NOT_COMPLETE ->context.sendFailure("要选满 ${userInfo.talentSelectLimit} 个不同的天赋,请重新选择")
 
-            TALENT_SELECT_Limit -> context.sender.sendText("只能选择 ${userInfo.talentSelectLimit} 个天赋,请重新选择")
+            TALENT_SELECT_Limit -> context.sendFailure("只能选择 ${userInfo.talentSelectLimit} 个天赋,请重新选择")
 
             else -> {
                 restartUtil.getChoiceTalent(talentInput, userInfo)
@@ -143,7 +143,7 @@ class LifeRestartMainController @Autowired constructor(
 
         val errorState = restartUtil.errorState(userInfo, LifeRestartUtil.OperationType.UNALLOCATED)
         if (errorState.code != RestartRespEnum.SUCCESS.code) {
-            context.sender.sendText(errorState.message!!)
+            context.sendFailure(errorState.message!!)
             return
         }
 
@@ -179,21 +179,21 @@ class LifeRestartMainController @Autowired constructor(
 
 
         if (!Regex("^\\d+( \\d+)*\$").matches(matcher.group(1))) {
-            context.sender.sendText(RestartRespEnum.ASSIGN_ATTRIBUTES_ERROR.message)
+            context.sendFailure(RestartRespEnum.ASSIGN_ATTRIBUTES_ERROR.message)
             return
         }
 
         // 检查其他状态是否正确
         val errorState = restartUtil.errorState(userInfo, LifeRestartUtil.OperationType.UNALLOCATED)
         if (errorState.code != RestartRespEnum.SUCCESS.code) {
-            context.sender.sendText(errorState.message!!)
+            context.sendFailure(errorState.message!!)
             return
         }
 
         // 检查分配属性是否正确
         val assignState = restartUtil.assignAttributes(userInfo!!, matcher)
         if (assignState.code != RestartRespEnum.SUCCESS.code) {
-            context.sender.sendText(assignState.message)
+            context.sendFailure(assignState.message)
         }
         userInfo.propertyDistribution = true
 
@@ -227,7 +227,7 @@ class LifeRestartMainController @Autowired constructor(
         // 判断错误状态
         val errorState = restartUtil.errorState(userInfo, LifeRestartUtil.OperationType.CONTINUE)
         if (errorState.code != RestartRespEnum.SUCCESS.code) {
-            context.sender.sendText(errorState.message!!)
+            context.sendFailure(errorState.message!!)
             return
         }
 

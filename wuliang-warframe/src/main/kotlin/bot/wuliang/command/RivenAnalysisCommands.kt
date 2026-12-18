@@ -47,17 +47,17 @@ class RivenAnalysisCommands(
     @Executor(action = "^紫卡分析\\s+-文字(?:\\s+([\\s\\S]*))?$")
     suspend fun analyzeText(context: ExecutionContext, matcher: Matcher) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         if (context.messages.any { it is BotMessage.Image }) {
-            context.sender.sendText("文字模式请只发送武器和词条；图片请使用「紫卡分析」指令。")
+            context.sendFailure("文字模式请只发送武器和词条；图片请使用「紫卡分析」指令。")
             return
         }
         val riven = try {
             textParser.parse(matcher.group(1).orEmpty())
         } catch (error: RivenAnalysisException) {
-            context.sender.sendText(error.message.orEmpty())
+            context.sendFailure(error.message.orEmpty())
             return
         }
         sessions.cancel(context.requestContext)
@@ -72,16 +72,16 @@ class RivenAnalysisCommands(
     @Executor(action = "^紫卡分析(?:\\s+(?:等级\\s*)?([0-8]))?$")
     suspend fun analyze(context: ExecutionContext, matcher: Matcher) {
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         val pictures = context.directOrQuotedImages()
         if (pictures.size > 1) {
-            context.sender.sendText("每次只接受一张紫卡图片，请截取单张紫卡后重新发送。")
+            context.sendFailure("每次只接受一张紫卡图片，请截取单张紫卡后重新发送。")
             return
         }
         if (sessions.isBusy(context.requestContext)) {
-            context.sender.sendText("上一张紫卡正在分析，请稍候。")
+            context.sendFailure("上一张紫卡正在分析，请稍候。")
             return
         }
         val rank = matcher.group(1)?.toInt()
@@ -143,12 +143,12 @@ class RivenAnalysisCommands(
     ) {
         val token = sessions.acquire(context.requestContext)
         if (token == null) {
-            context.sender.sendText("上一张紫卡正在分析，请稍候。")
+            context.sendFailure("上一张紫卡正在分析，请稍候。")
             return
         }
         try {
             if (!translations.ready) {
-                context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+                context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
                 return
             }
             context.sender.sendText(progressMessage)
@@ -172,16 +172,16 @@ class RivenAnalysisCommands(
                 context.sender.sendImage(images.imageUrl(report.copy(marketReference = reference)))
             }
         } catch (_: TimeoutCancellationException) {
-            context.sender.sendText("紫卡分析等待超时，请稍后重试。")
+            context.sendFailure("紫卡分析等待超时，请稍后重试。")
         } catch (error: CancellationException) {
             throw error
         } catch (error: RivenAnalysisException) {
-            context.sender.sendText(error.message?.takeIf(String::isNotBlank) ?: retryMessage)
+            context.sendFailure(error.message?.takeIf(String::isNotBlank) ?: retryMessage)
         } catch (error: OcrUnavailableException) {
-            context.sender.sendText(error.message?.takeIf(String::isNotBlank) ?: retryMessage)
+            context.sendFailure(error.message?.takeIf(String::isNotBlank) ?: retryMessage)
         } catch (error: Exception) {
             logError("紫卡数值分析失败", error)
-            context.sender.sendText("紫卡分析暂时失败，请稍后重新发送「紫卡分析」和图片。")
+            context.sendFailure("紫卡分析暂时失败，请稍后重新发送「紫卡分析」和图片。")
         } finally {
             sessions.release(context.requestContext, token)
         }

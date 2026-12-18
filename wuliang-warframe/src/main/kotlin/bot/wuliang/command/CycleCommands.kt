@@ -57,7 +57,7 @@ class CycleCommands(
     suspend fun venusStatus(context: ExecutionContext?): String = sendCycleStatus(context, "vallis")
 
     /** 基于同一次周期查询生成各平原文本，获取失败或缺少有效记录时使用对应提示。 */
-    private fun cycleMessages(): Map<String, String> {
+    private fun cycleMessages(context: ExecutionContext?): Map<String, String> {
         val titles = linkedMapOf(
             "cambion" to "火卫二平原", "cetus" to "希图斯平原",
             "earth" to "地球昼夜", "vallis" to "金星平原"
@@ -65,6 +65,7 @@ class CycleCommands(
         val statuses = try {
             worldCycleService.getCycleStatuses()
         } catch (error: WorldStateUnavailableException) {
+            context?.requestContext?.markFailed()
             return titles.mapValues { error.message.orEmpty() }
         }
         return titles.mapValues { (id, title) ->
@@ -79,7 +80,7 @@ class CycleCommands(
 
     /** 按周期标识 [id] 返回消息，并在 [context] 不为空时发送到当前会话。 */
     private suspend fun sendCycleStatus(context: ExecutionContext?, id: String): String {
-        val message = cycleMessages().getValue(id)
+        val message = cycleMessages(context).getValue(id)
         context?.sender?.sendText(message)
         return message
     }
@@ -89,6 +90,6 @@ class CycleCommands(
     @AParameter
     @Executor(action = "\\b(平原|全部平原|平原时间)\\b")
     suspend fun allPlain(context: ExecutionContext) {
-        context.sender.sendText(cycleMessages().values.distinct().joinToString("\n\n"))
+        context.sender.sendText(cycleMessages(context).values.distinct().joinToString("\n\n"))
     }
 }

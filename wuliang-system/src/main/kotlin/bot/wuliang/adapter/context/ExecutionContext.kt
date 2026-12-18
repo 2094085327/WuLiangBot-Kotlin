@@ -13,6 +13,12 @@ interface ExecutionContext {
      */
     val sender: MessageSender
 
+    /** 发送已处理的失败提示，让日志能区分失败和正常回复。 */
+    suspend fun sendFailure(message: String) {
+        requestContext.markFailed()
+        sender.sendText(message)
+    }
+
     /**
      * 请求上下文信息
      */

@@ -144,21 +144,25 @@ class BotMessageBus(
         if (!context.requestContext.isAtBot) {
             return
         }
-        context.sender.sendText("未知指令，你可能在找这些指令：$matchedCommands")
-        val endTime = System.currentTimeMillis()
-        val logEntity = LogEntity(
-            businessName = "未知指令",
-            classPath = "BotMessageBus",
-            methodName = "handleUnknownCommand",
-            cmdText = match,
-            eventType = context.requestContext.let { "${it.platform}_${it.messageType}" },
-            groupId = context.requestContext.groupId,
-            userId = context.requestContext.userId,
-            botId = context.requestContext.botId,
-            costTime = endTime - startTime,
-            createTime = LocalDateTime.now()
-        )
-        logService.insertLog(logEntity)
+        try {
+            context.sender.sendText("未知指令，你可能在找这些指令：$matchedCommands")
+        } finally {
+            val endTime = System.currentTimeMillis()
+            val logEntity = LogEntity(
+                businessName = "未知指令",
+                classPath = "BotMessageBus",
+                methodName = "handleUnknownCommand",
+                cmdText = match,
+                eventType = context.requestContext.let { "${it.platform}_${it.messageType}" },
+                groupId = context.requestContext.groupId,
+                userId = context.requestContext.userId,
+                botId = context.requestContext.botId,
+                success = false,
+                costTime = endTime - startTime,
+                createTime = LocalDateTime.now()
+            )
+            logService.insertLog(logEntity)
+        }
     }
 
     /**

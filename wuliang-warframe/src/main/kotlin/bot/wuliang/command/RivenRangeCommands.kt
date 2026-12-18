@@ -34,7 +34,7 @@ class RivenRangeCommands(
             return
         }
         if (!translations.ready) {
-            context.sender.sendText(PublicExportService.UNAVAILABLE_MESSAGE)
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
         try {
@@ -44,10 +44,10 @@ class RivenRangeCommands(
         } catch (error: CancellationException) {
             throw error
         } catch (error: RivenAnalysisException) {
-            context.sender.sendText(error.message.orEmpty())
+            context.sendFailure(error.message.orEmpty())
         } catch (error: Exception) {
             logError("词条范围查询失败", error)
-            context.sender.sendText("词条范围暂时无法查询，请稍后重试。")
+            context.sendFailure("词条范围暂时无法查询，请稍后重试。")
         }
     }
 }

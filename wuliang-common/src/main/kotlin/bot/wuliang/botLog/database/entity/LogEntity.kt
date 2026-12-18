@@ -82,6 +82,10 @@ data class LogEntity(
     @TableField(value = "bot_id")
     val botId: String? = null,
 
+    /** 操作结果，历史记录没有结果时为 null。 */
+    @TableField(value = "success")
+    val success: Boolean? = null,
+
     /**
      * 耗时(毫秒)
      * 数据库列: cost_time

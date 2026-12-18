@@ -61,6 +61,7 @@ CREATE TABLE `bot_log`  (
   `bot_id` varchar(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '接受指令的bot',
   `cost_time` int(11) NULL DEFAULT NULL COMMENT '执行指令花费的时间（ms）',
   `create_time` datetime NULL DEFAULT NULL COMMENT '日志创建时间',
+  `success` tinyint(1) NULL DEFAULT NULL COMMENT '操作结果：1 成功，0 失败，NULL 未记录',
   PRIMARY KEY (`id`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 1717 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Dynamic;
 
