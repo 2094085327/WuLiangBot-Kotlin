@@ -1,6 +1,6 @@
 package bot.wuliang.worldstate.model
 
-/** 面板专用响应；时间统一使用 Unix 毫秒，玩法协议模型由解析器独立维护。 */
+/** 世界状态面板与图片共用的条目，时间统一使用 Unix 毫秒。 */
 data class WorldEntry(
     val id: String,
     val title: String,
@@ -14,6 +14,9 @@ data class WorldEntry(
 )
 
 data class WorldSection(val id: String, val title: String, val entries: List<WorldEntry>, val note: String? = null)
+
+data class AlertReport(val entries: List<WorldEntry>, val serverTime: Long, val stale: Boolean)
+
 data class WorldPanel(
     val fetchedAt: Long,
     val worldTime: Long,

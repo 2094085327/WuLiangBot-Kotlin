@@ -9,11 +9,15 @@ import bot.wuliang.distribute.annotation.AParameter
 import bot.wuliang.distribute.annotation.ActionService
 import bot.wuliang.distribute.annotation.Executor
 import bot.wuliang.imageProcess.WebImgUtil
+import bot.wuliang.jacksonUtil.JacksonUtil
 import bot.wuliang.logAop.SystemLog
 import bot.wuliang.redis.RedisService
 import bot.wuliang.translation.PublicExportService
 import bot.wuliang.worldstate.service.MissionQueryService
 import bot.wuliang.worldstate.source.WorldStateSource
+import bot.wuliang.worldstate.source.WorldStateUnavailableException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.springframework.stereotype.Component
 import java.util.*
 import java.util.regex.Matcher
@@ -57,6 +61,39 @@ class MissionCommands(
         val url = webImgUtil.getImgUrl(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
+    }
+
+    @SystemLog(businessName = "获取警报信息")
+    @AParameter
+    @Executor(action = "^警报$")
+    suspend fun getAlerts(context: ExecutionContext) {
+        if (!translations.ready) {
+            context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
+            return
+        }
+        val report = try {
+            withContext(Dispatchers.IO) { missionQueryService.getAlerts() }
+        } catch (error: WorldStateUnavailableException) {
+            context.sendFailure(error.message.orEmpty())
+            return
+        }
+        val image = WebImgUtil.ImgData(
+            url = "http://${webImgUtil.frontendAddress}/alerts",
+            data = JacksonUtil.toJsonString(report),
+            imgName = "alerts-${UUID.randomUUID()}",
+            element = "#app",
+            waitElement = ".alerts-image[data-ready='true']"
+        )
+        val url = withContext(Dispatchers.IO) { webImgUtil.getImgUrl(image) }
+        if (url.isBlank()) {
+            context.sendFailure("警报图片上传失败，请稍后重试。")
+            return
+        }
+        try {
+            context.sender.sendImage(url)
+        } finally {
+            webImgUtil.deleteImg(image)
+        }
     }
 
     /** 准备当前每日突击缓存并发送突击图片；词库未就绪时发送初始化提示。 */
