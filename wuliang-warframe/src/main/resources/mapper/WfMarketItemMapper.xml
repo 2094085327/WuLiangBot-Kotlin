@@ -16,8 +16,7 @@
         game_ref = VALUES(game_ref),
         tags = VALUES(tags),
         max_rank = VALUES(max_rank), max_amber_stars = VALUES(max_amber_stars), max_cyan_stars = VALUES(max_cyan_stars),
-        ducats = VALUES(ducats),
-        use_count = VALUES(use_count);
+        ducats = VALUES(ducats);
     </insert>
 
     <insert id="upsertCatalogMetadata">

@@ -218,10 +218,10 @@ class PublicExportService(
         snapshot.index.onMissing = ::recordMissing
         applied = snapshot
         if (snapshot.manifest.files.none { PublicExportStore.acceptsOfficial(it.path) }) {
-            logWarn("当前快照尚未包含官方对象导出，请执行“更新世界状态词库”切换到官方优先翻译")
+            logWarn("当前快照尚未包含官方对象导出，请执行“更新词库”切换到官方优先翻译")
         }
         if (!snapshot.manifest.files.map { it.path }.containsAll(PublicExportStore.languageFiles)) {
-            logWarn("当前快照尚未包含完整游戏语言表，请执行“更新世界状态词库”补齐")
+            logWarn("当前快照尚未包含完整游戏语言表，请执行“更新词库”补齐")
         }
         logInfo(
             "世界状态词库已应用：{}，{} 个文件",
@@ -251,7 +251,7 @@ class PublicExportService(
 
     companion object {
         private val CONQUEST_KEY_PATTERN = Regex("[A-Za-z][A-Za-z0-9_]*")
-        const val UNAVAILABLE_MESSAGE = "Warframe 词库尚未初始化，请执行“更新世界状态词库”"
+        const val UNAVAILABLE_MESSAGE = "Warframe 词库尚未初始化，请执行“更新词库”"
     }
 }
 
