@@ -8,6 +8,8 @@ class ArbitrationSchedule private constructor(
     private val nodes: Array<String>,
     private val nodeIndices: IntArray,
 ) {
+    /** 本次排期的去重节点，订阅校验无需逐小时扫描。 */
+    internal val nodeIds: List<String> = nodes.asList()
     val size: Int get() = nodeIndices.size
     val expiry: Long get() = activation + size.toLong() * HOUR_MILLIS
 
@@ -29,6 +31,8 @@ class ArbitrationSchedule private constructor(
         private const val HOUR_MILLIS = 3_600_000L
         private val NODE_PATTERN = Regex("(?:Sol|Clan|Settlement)Node[0-9]+")
 
+        internal fun isNodeId(id: String): Boolean = NODE_PATTERN.matches(id)
+
         /** 流式校验全部记录，只保留当前及未来排期。 */
         fun read(reader: BufferedReader, now: Long): ArbitrationSchedule {
             val dictionary = LinkedHashMap<String, Int>()
@@ -46,7 +50,7 @@ class ArbitrationSchedule private constructor(
                 require(comma > 0 && comma == line.lastIndexOf(',')) { "仲裁排期格式无效" }
                 val seconds = requireNotNull(line.substring(0, comma).trim().toLongOrNull()) { "仲裁时间戳无效" }
                 val nodeId = line.substring(comma + 1).trim()
-                require(NODE_PATTERN.matches(nodeId)) { "仲裁节点格式无效" }
+                require(isNodeId(nodeId)) { "仲裁节点格式无效" }
                 require(seconds in 0..253402210800L && seconds % 3600 == 0L) { "仲裁时间需为整点" }
                 require(previousSeconds < 0 || seconds == previousSeconds + 3600) { "仲裁排期小时不连续" }
                 previousSeconds = seconds

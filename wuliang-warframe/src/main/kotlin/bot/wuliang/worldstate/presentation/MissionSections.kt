@@ -69,6 +69,8 @@ internal class MissionSections(private val display: WorldStateDisplay) {
                     "进攻方：${display.reward(value.attackerReward).joinToString("、").ifEmpty { "无" }}",
                     "防守方：${display.reward(value.defenderReward).joinToString("、").ifEmpty { "无" }}",
                 ),
+                activation = value.activation,
+                estimatedExpiry = value.remainingMillis?.let { now + it },
                 progress = value.progress,
             )
         },
