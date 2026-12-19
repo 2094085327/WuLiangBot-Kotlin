@@ -115,9 +115,13 @@ class WorldStateCatalog(private val translations: PublicExportService, propertie
             "ArchonCrystalNiraName",
             "ArchonCrystalBorealName"
         ).map { key("Narmer/$it") }
-        val birthdays =
-            mapOf(45 to "Lettie", 143 to "Jabir", 191 to "Aoi", 306 to "Eleanor", 307 to "Arthur", 338 to "Quincy")
-                .mapValues { key("1999/Messenger${it.value}Name") }
+        // 1999 日历从 1 月 1 日起按年内第几天编号。阿米尔的词库键为 Jabir。
+        val birthdays = mapOf(
+            1 to "Kaya", 45 to "Lettie", 74 to "Minerva",
+            143 to "Jabir", 166 to "Flare",
+            191 to "Aoi",
+            306 to "Eleanor", 307 to "Arthur", 338 to "Quincy", 355 to "Velimir",
+        ).mapValues { key("1999/Messenger${it.value}Name") }
         private val researchTargets =
             listOf("lancer", "anti_moa", "arid_eviscerator", "corrupted_ancient", "crewman", "runner", "guardsman")
                 .mapIndexed { index, target -> "/lotus/types/game/library/targets/research${index + 1}target" to target }
