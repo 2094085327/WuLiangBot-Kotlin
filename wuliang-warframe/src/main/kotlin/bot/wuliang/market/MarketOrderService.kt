@@ -9,7 +9,6 @@ import bot.wuliang.botLog.logUtil.LoggerUtils.logWarn
 import bot.wuliang.config.WARFRAME_MARKET_ITEMS_ORDERS_V2
 import bot.wuliang.config.WfMarketConfig.WF_MARKET_CACHE_KEY
 import bot.wuliang.entity.WfMarketItemEntity
-import bot.wuliang.entity.vo.WfMarketVo
 import bot.wuliang.httpUtil.HttpUtil
 import bot.wuliang.jacksonUtil.JacksonUtil
 import bot.wuliang.redis.RedisService
@@ -21,7 +20,10 @@ import kotlinx.coroutines.withContext
 import org.springframework.stereotype.Service
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.math.RoundingMode
 import java.util.concurrent.TimeUnit
+
+private const val ORDERS_PER_PAGE = 5
 
 /** 查询市场订单并生成正文和快捷操作。 */
 @Service
@@ -34,11 +36,14 @@ class MarketOrderService(
         val rank: Int?,
         val type: String,
         val visible: Boolean,
-        val platinum: Int,
+        val tradePrice: Int,
+        val perTrade: Int,
         val quantity: Int,
         val inGameName: String,
         val status: String,
-    )
+    ) {
+        val unitPrice: Double get() = tradePrice.toDouble() / perTrade
+    }
 
     private data class MarketOrderSelection(
         val orders: List<MarketOrder>,
@@ -146,8 +151,9 @@ class MarketOrderService(
         } catch (e: HttpUtil.HttpException) {
             when {
                 requestedRank != null && e.statusCode == 400 &&
-                    e.responseBody.contains("app.field.unsupportedValue") ->
+                        e.responseBody.contains("app.field.unsupportedValue") ->
                     "「${item.zhName}」不支持${requestedRank}级，请输入该物品允许的等级"
+
                 e.statusCode == 429 || e.statusCode == 509 -> "无量姬短时间查询WM太多次被Ban啦，请稍后再试"
                 else -> {
                     logWarn("WM 查询失败，物品={}，HTTP={}，耗时={}ms", item.urlName, e.statusCode, query.elapsedMillis)
@@ -177,7 +183,8 @@ class MarketOrderService(
             rank = node["rank"].takeIf { node.has("rank") }?.intValue(),
             type = node["type"].textValue().orEmpty(),
             visible = node["visible"].asBoolean(false),
-            platinum = node["platinum"].intValue(),
+            tradePrice = node["platinum"].intValue(),
+            perTrade = node.path("perTrade").asInt(1).coerceAtLeast(1),
             quantity = node["quantity"].intValue(),
             inGameName = user["ingameName"].textValue().orEmpty(),
             status = user["status"].textValue().orEmpty(),
@@ -216,13 +223,13 @@ class MarketOrderService(
                 }
             }
             .filter { it.type == "sell" && it.status in setOf("online", "ingame") }
-            .sortedBy { it.platinum }
+            .sortedBy { it.unitPrice }
             .toList()
 
         return MarketOrderSelection(filteredOrders, rankQuery)
     }
 
-    /** 精选订单使用已有的第 2 页入口。普通订单按实际页码生成导航。 */
+    /** WM 最多返回 5 条精选卖单。只有满页时才提供普通订单第 2 页入口。 */
     private fun paginateMarketOrders(
         orders: List<MarketOrder>,
         requestedPage: Int?,
@@ -234,11 +241,11 @@ class MarketOrderService(
                 orders = orders,
                 pageInfo = "\n精选订单",
                 previousPage = null,
-                nextPage = 2,
+                nextPage = 2.takeIf { orders.size >= ORDERS_PER_PAGE },
             )
         }
 
-        val page = orders.paginate(requestedPage ?: 1)
+        val page = orders.paginate(requestedPage ?: 1, ORDERS_PER_PAGE)
 
         return MarketOrderPage(
             orders = page.items,
@@ -256,29 +263,14 @@ class MarketOrderService(
         page: MarketOrderPage,
         showVisibleOrderMessage: Boolean,
     ): UniversalMessage {
-        val filteredOrders = page.orders.map {
-            WfMarketVo.OrderInfo(
-                platinum = it.platinum,
-                quantity = it.quantity,
-                inGameName = it.inGameName,
-                userStatus = when (it.status) {
-                    "online" -> "在线中"
-                    "ingame" -> "游戏中"
-                    else -> "离线"
-                }
-            )
-        }
-        val orderString = if (filteredOrders.isEmpty()) {
+        val orderString = if (page.orders.isEmpty()) {
             if (showVisibleOrderMessage) {
                 "当前没有可见的玩家出售${item.zhName}"
             } else {
                 "当前没有任何在线的玩家出售${item.zhName}"
             }
         } else {
-            filteredOrders.joinToString("\n\n") {
-                "| ${escapeMarketUserName(it.inGameName)} \n" +
-                        "| 价格: ${it.platinum} 数量: ${it.quantity} 状态：${it.userStatus}"
-            }
+            page.orders.joinToString("\n\n", transform = ::formatMarketOrder)
         }
         val modLevelString = when {
             rankQuery == "满级" -> "满级"
@@ -290,14 +282,13 @@ class MarketOrderService(
         val body = listOfNotNull(
             RichTextBlock.Paragraph("你查询的物品是 ${modLevelString}「${item.zhName}」${page.pageInfo}\n$orderString"),
             page.orders.firstOrNull()
-                ?.let { RichTextBlock.Code(marketWhisper(it.inGameName, item.enName, it.platinum)) },
+                ?.let { RichTextBlock.Code(marketWhisper(it, item.enName)) },
             nextCommand?.let { RichTextBlock.Paragraph("使用'$it' 查看下一页") },
         )
 
         val sellerActions = page.orders.drop(1).take(3).mapIndexedNotNull { index, order ->
-            order.inGameName.takeIf(String::isNotBlank)?.let { name ->
-                MessageAction.PrefillCommand("${index + 2}号", marketWhisper(name, item.enName, order.platinum))
-            }
+            if (order.inGameName.isBlank()) return@mapIndexedNotNull null
+            MessageAction.PrefillCommand("${index + 2}号", marketWhisper(order, item.enName))
         }
         val pageActions = listOfNotNull(
             previousCommand?.let { MessageAction.InvokeCommand("上一页", it) },
@@ -315,8 +306,27 @@ class MarketOrderService(
         return message.build()
     }
 
-    private fun marketWhisper(seller: String, itemName: String?, platinum: Int): String =
-        "/w $seller Hi! I want to buy: \"$itemName\" for $platinum platinum.(wf.m WuLiang-Bot)"
+    private fun formatMarketOrder(order: MarketOrder): String {
+        val status = when (order.status) {
+            "online" -> "在线中"
+            "ingame" -> "游戏中"
+            else -> "离线"
+        }
+        val price = if (order.perTrade > 1) {
+            val unit =
+                order.unitPrice.toBigDecimal().setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+            "单价 $unit | 每笔交易 ${order.perTrade} | 共 ${order.tradePrice}p |"
+        } else {
+            "单价 ${order.tradePrice}"
+        }
+        return "| ${escapeMarketUserName(order.inGameName)}  $status\n| $price  库存 ${order.quantity}"
+    }
+
+    private fun marketWhisper(order: MarketOrder, itemName: String?): String {
+        val amount = if (order.perTrade > 1) "${order.perTrade}x " else ""
+        val total = if (order.perTrade > 1) " total" else ""
+        return "/w ${order.inGameName} Hi! I want to buy: $amount\"$itemName\" for ${order.tradePrice} platinum$total.(wf.m WuLiang-Bot)"
+    }
 
     private fun marketPageCommand(itemName: String?, modLevel: String?, page: Int): String = buildString {
         append("wm ").append(itemName)
