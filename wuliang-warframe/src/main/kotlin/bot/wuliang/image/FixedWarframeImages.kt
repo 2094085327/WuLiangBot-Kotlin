@@ -27,6 +27,17 @@ internal object FixedWarframeImages {
 
     fun partId(subIcon: String?): String? = partIds[subIcon]
 
+    // 只有这四种 DE 纹理与 WM 部件一一对应。刀刃、枪托等纹理会被其他部件借用。
+    private const val COMPONENTS = "/Lotus/Interface/Icons/StoreIcons/Resources/CraftingComponents/"
+
+    fun partIdByTexture(location: String?): String? = when (location?.substringBefore('!')) {
+        "${COMPONENTS}GenericGunPrimeBarrel.png" -> "parts/weapon/prime/barrel"
+        "${COMPONENTS}GenericGunBarrel.png" -> "parts/weapon/generic/barrel"
+        "${COMPONENTS}GenericGunPrimeReceiver.png" -> "parts/weapon/prime/receiver"
+        "${COMPONENTS}GenericGunReceiver.png" -> "parts/weapon/generic/receiver"
+        else -> null
+    }
+
     fun read(id: String, cache: ImageFileCache): CachedImage? {
         if (id == PLATINUM) return cache.readPlatinum()
         currencies[id]?.let { return cache.read(true, "/Lotus/Interface/Icons/StoreIcons/$it") }
