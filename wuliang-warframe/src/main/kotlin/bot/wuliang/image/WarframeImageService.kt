@@ -170,26 +170,39 @@ class WarframeImageService(
     }
 
     private fun marketImage(item: MarketImage, variant: String, localOnly: Boolean = false): CachedImage? {
-        // WM 部分有效的缩略图地址也会返回 403。只按同一物品的游戏 ID 回退，不用原图代替角标。
+        val location = item.location(variant)
         val gameRef = item.gameRef?.takeIf {
             variant != "subIcon" && translations.ready && it.startsWith("/Lotus/", ignoreCase = true)
         }
-        val location = item.location(variant) ?: return gameRef?.let { official(it, localOnly) }
-        if (variant != "thumb" || gameRef == null) return cache.read(false, location, localOnly)
+        if (variant != "thumb" || gameRef == null) {
+            if (location == null) return gameRef?.let { official(it, localOnly) }
+            return cache.read(false, location, localOnly)
+        }
 
-        // 本地已有对应的 DE 图片时，不再等 WM 连接超时才出图。
-        cache.read(false, location, localOnly = true)?.let { return it }
-        val fallback = translations.index().imageLocation(gameRef) ?: return cache.read(false, location, localOnly)
-        cache.read(true, fallback, localOnly = true)?.let { return it }
+        if (location != null) cache.read(false, location, localOnly = true)?.let { return it }
+        val texture = translations.index().imageLocation(gameRef)
+        // 这两个目录只有 MOD 插画或赋能投影。即使本地已有图层，也改用同一商品的 WM 原图。
+        val useDe = texture != null && !texture.startsWith("/Lotus/Interface/Cards/Images/") &&
+                !texture.startsWith("/Lotus/Interface/Icons/CosmeticEnhancers/Arcanes/Projections/")
+        val fallback = when {
+            texture == null -> null
+            useDe -> texture
+            else -> item.location("icon")?.takeUnless { it == location }
+        }
+        if (location == null) return fallback?.let { cache.read(useDe, it, localOnly) }
+        if (fallback == null) return if (localOnly) null else cache.read(false, location)
+
+        cache.read(useDe, fallback, localOnly = true)?.let { return it }
         if (localOnly) return null
-        return try {
-            cache.read(false, location)
+        try {
+            cache.read(false, location)?.let { return it }
         } catch (failure: Exception) {
             if (Thread.currentThread().isInterrupted ||
                 (failure !is java.io.IOException && failure !is IllegalStateException)
             ) throw failure
-            cache.read(true, fallback) ?: throw failure
+            return cache.read(useDe, fallback) ?: throw failure
         }
+        return cache.read(useDe, fallback)
     }
 
     private fun official(id: String, localOnly: Boolean = false): CachedImage? =
