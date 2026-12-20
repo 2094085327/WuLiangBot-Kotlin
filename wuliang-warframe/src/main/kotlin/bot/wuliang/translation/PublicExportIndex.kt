@@ -58,6 +58,7 @@ class PublicExportIndex private constructor(
         val officialReferences = linkedMapOf<String, MutableList<OfficialReference>>()
         val identities = linkedMapOf<String, String>()
         val regionNodeIds = linkedSetOf<String>()
+        val images = ExportImageIndex()
         val recipes = mutableSetOf<String>()
         val relics = mutableSetOf<String>()
     }
@@ -108,6 +109,7 @@ class PublicExportIndex private constructor(
         }
         val catalogReused = catalog === reusable?.catalog
         if (!catalogReused) {
+            val imageBuilder = catalog.images.Builder()
             paths.filter { it.startsWith("Export") }.sorted().forEach { file ->
                 val root = readDocument(file)
                 require(root.isContainerNode) { "$file 必须是对象或数组" }
@@ -123,6 +125,7 @@ class PublicExportIndex private constructor(
                         val identityKey = regionEntry || key.startsWith("/") || REGION_KEY_PATTERN.matches(key)
                         if (objectEntry && identityKey) {
                             val normalized = canonicalId(key)
+                            imageBuilder.collect(file, normalized, key, value)
                             val projected = ExportObjectProjection.project(value, normalized, file == "ExportRewards.json")
                             val old = objects[normalized]
                             require(identities[normalized] == null || identities[normalized] == key || old == projected) {
@@ -144,7 +147,18 @@ class PublicExportIndex private constructor(
                 collect(root)
             }
             supplementalObjects.putAll(objects)
-            paths.filter(PublicExportStore::acceptsOfficial).sorted().forEach { file ->
+            imageBuilder.finishPlus()
+            if (PublicExportPolicy.IMAGE_MANIFEST in paths) {
+                val manifest = readDocument(PublicExportPolicy.IMAGE_MANIFEST).path("Manifest")
+                require(manifest.isArray && !manifest.isEmpty) { "官方图片清单为空或格式错误" }
+                for (entry in manifest) {
+                    val id = entry.path("uniqueName").asText("")
+                    val location = entry.path("textureLocation").asText("")
+                    require(id.isNotBlank() && location.isNotBlank()) { "官方图片清单缺少物品标识或路径" }
+                    catalog.images.put(canonicalId(id), location)
+                }
+            }
+            paths.filter(PublicExportPolicy.OFFICIAL_FILE_PATTERN::matches).sorted().forEach { file ->
                 val root = readDocument(file)
                 val locale = if (file.endsWith(".zh.json")) "zh" else "en"
                 val category = file.removePrefix("official.").removeSuffix(".$locale.json")
@@ -255,6 +269,13 @@ class PublicExportIndex private constructor(
      * 返回翻译、节点、奖励及紫卡实际需要的字段；节点及子节点只供读取。
      */
     fun metadata(key: String): JsonNode? = objects[objectKey(key)]
+
+    /** 图片优先匹配原始 ID。缺图的蓝图可借用成品图。 */
+    fun imageLocation(id: String): String? {
+        val key = catalog.images.resolve(normalize(id)) ?: return null
+        return catalog.images[key] ?: catalog.images[objectKey(key)]
+            ?: metadata(key)?.get("resultType")?.textValue()?.let { catalog.images[objectKey(it)] }
+    }
 
     /** 只读取官方同语言字段，中文缺失时交给补充源，不能提前回退官方英文。 */
     fun officialField(key: String, field: String, locale: String = "zh"): String? {

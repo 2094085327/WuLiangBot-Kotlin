@@ -232,12 +232,13 @@ class PublicExportStore(
         /** 仅接收根目录下的社区和官方导出 JSON、中英文字典及完整语言表。 */
         fun accepts(path: String): Boolean = acceptsPlus(path) || path in languageFiles || acceptsOfficial(path)
 
-        /** 判断文件路径是否符合允许收录的官方对象导出命名规则。 */
-        fun acceptsOfficial(path: String): Boolean = PublicExportPolicy.OFFICIAL_FILE_PATTERN.matches(path)
+        /** 官方对象和无语言后缀的图片清单共用下载缓存。 */
+        fun acceptsOfficial(path: String): Boolean =
+            path == PublicExportPolicy.IMAGE_MANIFEST || PublicExportPolicy.OFFICIAL_FILE_PATTERN.matches(path)
 
         /** 无官方文件的旧快照可以读取；新快照必须包含完整、成对的核心分类。 */
         fun validateOfficialFiles(paths: Set<String>) {
-            val official = paths.filter(::acceptsOfficial).toSet()
+            val official = paths.filter(PublicExportPolicy.OFFICIAL_FILE_PATTERN::matches).toSet()
             if (official.isEmpty()) return
             PublicExportPolicy.LOCALES.forEach { locale ->
                 require(official.containsAll(PublicExportPolicy.REQUIRED_OFFICIAL_CATEGORIES.map { "official.$it.$locale.json" })) {

@@ -12,6 +12,8 @@ object PublicExportPolicy {
     val LOCALES = listOf("en", "zh")
     val SHA_PATTERN = Regex("[0-9a-f]{40}")
     val PLUS_FILE_PATTERN = Regex("Export[A-Za-z]+\\.json|dict\\.(en|zh)\\.json")
+    const val IMAGE_MANIFEST = "official.ExportManifest.json"
+    val IMAGE_INDEX_PATTERN = Regex("""ExportManifest\.json![A-Za-z0-9_+\-]+""")
     val OFFICIAL_FILE_PATTERN = Regex("official\\.Export[A-Za-z]+\\.(en|zh)\\.json")
     val OFFICIAL_INDEX_PATTERN = Regex("(Export[A-Za-z]+)_(en|zh)\\.json!([A-Za-z0-9_+\\-]+)")
     val SNAPSHOT_DIRECTORY_PATTERN = Regex("[0-9a-f]{40}-[0-9a-f-]{36}")
