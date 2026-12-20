@@ -1,6 +1,8 @@
 package bot.wuliang.image
 
 import bot.wuliang.translation.PublicExportService
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import org.springframework.stereotype.Service
 import java.util.concurrent.*
 import javax.annotation.PreDestroy
@@ -17,6 +19,8 @@ data class WarframeImageRef(val source: String, val id: String, val variant: Str
         val ID = Regex("""[A-Za-z0-9_./+() -]+""")
     }
 }
+
+internal data class PreparedThumbnail(val ref: WarframeImageRef, val etag: String? = null)
 
 /** 截图前准备图片与浏览器按需读取共用同一批任务。图片请求不占用截图线程。 */
 @Service
@@ -35,25 +39,103 @@ class WarframeImageService(
     }.apply { allowCoreThreadTimeOut(true) }
     private val pending = ConcurrentHashMap<WarframeImageRef, CompletableFuture<CachedImage?>>()
 
-    /** 只查询部件标识。冷启动时用有界任务加载目录，目录暂不可用仍可返回走势。 */
-    fun marketThumbnail(slug: String): WarframeImageRef {
-        val fallback = WarframeImageRef("market", slug)
-        val item = try {
-            market.findCachedItem(slug) ?: CompletableFuture.supplyAsync(
-                { market.find(MarketCollection.ITEMS, slug) }, workers,
-            ).get(500, TimeUnit.MILLISECONDS)
+    // 排行只向共享线程池派发两张缺图。排队期间单图查询仍能直接走 get。
+    private val warming = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val backlog = Channel<WarframeImageRef>(128)
+    private val queued = ConcurrentHashMap<WarframeImageRef, CompletableFuture<PreparedThumbnail?>>()
+
+    init {
+        repeat(2) {
+            warming.launch {
+                for (ref in backlog) {
+                    val job = queued.getValue(ref)
+                    try {
+                        val result = CompletableDeferred<CachedImage?>()
+                        get(ref).whenComplete { image: CachedImage?, _: Throwable? -> result.complete(image) }
+                        job.complete(result.await()?.let { PreparedThumbnail(ref, it.etag) })
+                    } finally {
+                        queued.remove(ref, job)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun warm(ref: WarframeImageRef): CompletableFuture<PreparedThumbnail?> {
+        val job = CompletableFuture<PreparedThumbnail?>()
+        queued.putIfAbsent(ref, job)?.let { return it }
+        if (backlog.trySend(ref).isFailure) {
+            queued.remove(ref, job)
+            job.complete(null)
+        }
+        return job
+    }
+
+    /** 整榜共用一个等待期限。先查每个物品的固定图和磁盘缓存，缺图在超时后继续补。 */
+    internal fun prepareMarketThumbnails(ids: Collection<String>): Map<String, PreparedThumbnail> {
+        if (ids.isEmpty()) return emptyMap()
+        val ready = ConcurrentHashMap<String, PreparedThumbnail>()
+        try {
+            CompletableFuture.supplyAsync({
+                ids.distinct().mapNotNull { id ->
+                    val item = market.find(MarketCollection.ITEMS, id) ?: return@mapNotNull null
+                    val ref = thumbnailRef(item, item.slug)
+                    if (!ref.valid()) return@mapNotNull null
+                    if (ref.source == "fixed") {
+                        ready[id] = PreparedThumbnail(ref)
+                        return@mapNotNull null
+                    }
+                    val cached = try {
+                        marketImage(item, "thumb", localOnly = true)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (cached != null) {
+                        ready[id] = PreparedThumbnail(ref, cached.etag)
+                        return@mapNotNull null
+                    }
+                    warm(ref).thenAccept { if (it != null) ready[id] = it }
+                }
+            }, workers).thenCompose { CompletableFuture.allOf(*it.toTypedArray()) }.get(4, TimeUnit.SECONDS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            return fallback
         } catch (_: TimeoutException) {
-            return fallback
+            // 已提交的任务继续填充磁盘缓存。
         } catch (_: ExecutionException) {
-            return fallback
+            // 目录暂不可用时保留榜单正文。
         } catch (_: RejectedExecutionException) {
-            return fallback
+            // 图片服务繁忙。
         }
-        val id = FixedWarframeImages.partId(item?.subIcon) ?: return fallback
-        return WarframeImageRef("fixed", id)
+        return ready.toMap()
+    }
+
+    private fun thumbnailRef(item: MarketImage, slug: String): WarframeImageRef =
+        FixedWarframeImages.partId(item.subIcon)?.let { WarframeImageRef("fixed", it) }
+            ?: WarframeImageRef("market", slug)
+
+    /** 目录未就绪时先查本地 DE 索引。未能确定类型的物品不能直接当作动态图下载。 */
+    fun marketThumbnail(slug: String, gameRef: String?): WarframeImageRef? {
+        market.findCachedItem(slug)?.let { return thumbnailRef(it, slug) }
+        if (translations.ready && gameRef?.startsWith("/Lotus/", ignoreCase = true) == true) {
+            val location = translations.index().imageLocation(gameRef)
+            FixedWarframeImages.partIdByTexture(location)?.let { return WarframeImageRef("fixed", it) }
+        }
+        val item = try {
+            CompletableFuture.supplyAsync(
+                { market.find(MarketCollection.ITEMS, slug) }, workers,
+            ).get(3, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return null
+        } catch (_: TimeoutException) {
+            // 保留正在加载的目录，后续查询可以复用。
+            return null
+        } catch (_: ExecutionException) {
+            return null
+        } catch (_: RejectedExecutionException) {
+            return null
+        }
+        return item?.let { thumbnailRef(it, slug) }
     }
 
     /** 未收录的物品返回空值。上游不可用或队列满时由调用方决定降级方式。 */
@@ -84,17 +166,22 @@ class WarframeImageService(
         if (ref.source == "de") return official(ref.id)
         val collection = MarketCollection.entries.first { it.source == ref.source }
         val item = market.find(collection, ref.id) ?: return null
+        return marketImage(item, ref.variant)
+    }
+
+    private fun marketImage(item: MarketImage, variant: String, localOnly: Boolean = false): CachedImage? {
         // WM 部分有效的缩略图地址也会返回 403。只按同一物品的游戏 ID 回退，不用原图代替角标。
         val gameRef = item.gameRef?.takeIf {
-            ref.variant != "subIcon" && translations.ready && it.startsWith("/Lotus/", ignoreCase = true)
+            variant != "subIcon" && translations.ready && it.startsWith("/Lotus/", ignoreCase = true)
         }
-        val location = item.location(ref.variant) ?: return gameRef?.let(::official)
-        if (ref.variant != "thumb" || gameRef == null) return cache.read(false, location)
+        val location = item.location(variant) ?: return gameRef?.let { official(it, localOnly) }
+        if (variant != "thumb" || gameRef == null) return cache.read(false, location, localOnly)
 
         // 本地已有对应的 DE 图片时，不再等 WM 连接超时才出图。
         cache.read(false, location, localOnly = true)?.let { return it }
-        val fallback = translations.index().imageLocation(gameRef) ?: return cache.read(false, location)
+        val fallback = translations.index().imageLocation(gameRef) ?: return cache.read(false, location, localOnly)
         cache.read(true, fallback, localOnly = true)?.let { return it }
+        if (localOnly) return null
         return try {
             cache.read(false, location)
         } catch (failure: Exception) {
@@ -105,8 +192,8 @@ class WarframeImageService(
         }
     }
 
-    private fun official(id: String): CachedImage? =
-        translations.index().imageLocation(id)?.let { cache.read(true, it) }
+    private fun official(id: String, localOnly: Boolean = false): CachedImage? =
+        translations.index().imageLocation(id)?.let { cache.read(true, it, localOnly) }
 
     /** 按本次报告需要准备图片。超时、缺图或失败时只返回已备好的条目，不中断文字出图。 */
     fun preload(refs: Collection<WarframeImageRef>, timeoutMillis: Long = 3000): Set<WarframeImageRef> =
@@ -134,6 +221,9 @@ class WarframeImageService(
 
     @PreDestroy
     fun close() {
+        backlog.close()
+        warming.cancel()
+        queued.values.forEach { it.cancel(false) }
         workers.shutdownNow()
         pending.values.forEach { it.cancel(false) }
         pending.clear()

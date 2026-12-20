@@ -113,7 +113,7 @@ class MarketTrendService(
             points = selected.getValue(request.window),
             summaries = listOf("48hours", "90days").map { summary(it, selected.getValue(it)) },
             englishName = item.enName,
-            thumbnail = images.marketThumbnail(slug),
+            thumbnail = images.marketThumbnail(slug, item.gameRef),
         )
     }
 

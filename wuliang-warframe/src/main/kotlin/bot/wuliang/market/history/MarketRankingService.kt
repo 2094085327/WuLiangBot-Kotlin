@@ -1,5 +1,7 @@
 package bot.wuliang.market.history
 
+import bot.wuliang.image.WarframeImageRef
+import bot.wuliang.image.WarframeImageService
 import bot.wuliang.service.WfAliasService
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.stereotype.Service
@@ -23,6 +25,8 @@ data class MarketRankingEntry(
     val tradeVolume: Long? = null,
     val tradeMinPrice: BigDecimal? = null,
     val tradeMaxPrice: BigDecimal? = null,
+    val thumbnail: WarframeImageRef? = null,
+    val thumbnailEtag: String? = null,
 )
 
 data class MarketRankingSection(
@@ -57,6 +61,7 @@ class MarketRankingService(
     private val publications: MarketTradePublicationService,
     private val objectMapper: ObjectMapper,
     private val aliasService: WfAliasService,
+    private val images: WarframeImageService,
 ) {
     fun query(request: MarketRankingRequest): MarketRankingResult {
         val categories = request.category?.let(::listOf) ?: OVERVIEW_CATEGORIES
@@ -87,13 +92,20 @@ class MarketRankingService(
                 request.fullCategory && displayLimit != null && records.size > displayLimit,
             )
         }
+        // 仅准备实际展示的物品。不同分区和等级共用缩略图，ETag 随报告参与 COS 缓存键。
+        val thumbnails = images.prepareMarketThumbnails(sections.flatMap { section -> section.items.map { it.itemId } })
         return MarketRankingResult(
             metric = request.metric,
             metricLabel = metricLabel(request.metric),
             descending = request.descending,
             overview = request.category == null,
             generatedAt = System.currentTimeMillis(),
-            sections = sections,
+            sections = sections.map { section ->
+                section.copy(items = section.items.map { entry ->
+                    val image = thumbnails[entry.itemId]
+                    if (image == null) entry else entry.copy(thumbnail = image.ref, thumbnailEtag = image.etag)
+                })
+            },
             tradeDay = tradeDay,
             publication = publication,
         )

@@ -67,6 +67,16 @@ class ImageFileCache(properties: WarframeProperties, market: MarketProperties) {
     internal fun readPlatinum(): CachedImage? =
         readUrl(true, PLATINUM_URL)
 
+    // 只限制静态图片实际回源。磁盘命中和 WM 目录 API 不占用这个间隔。
+    private var nextDownload = System.nanoTime()
+
+    @Synchronized
+    private fun awaitDownloadSlot() {
+        val wait = nextDownload - System.nanoTime()
+        if (wait > 0) TimeUnit.NANOSECONDS.sleep(wait)
+        nextDownload = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(350)
+    }
+
     private fun readUrl(de: Boolean, url: String, localOnly: Boolean = false): CachedImage? {
         val hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(url.toByteArray()))
         val extension = url.substringBefore('!').substringAfterLast('.').lowercase()
@@ -78,26 +88,30 @@ class ImageFileCache(properties: WarframeProperties, market: MarketProperties) {
         val file = root.resolve(if (de) "de" else "market").resolve(hash.take(1))
             .resolve("$hash.$extension")
         val bucket = buckets[hash.hashCode() and (buckets.size - 1)]
+        // 文件原子发布。本地读取只锁校验记录，不等同桶其他图片下载。
+        fun cached(): CachedImage? = synchronized(bucket.verified) {
+            val stamp = stamp(file) ?: return null
+            if (stamp != bucket.verified[file] && !valid(file, type)) return null
+            bucket.verified[file] = stamp
+            CachedImage(file, type, hash)
+        }
+        if (localOnly) return cached()
+        cached()?.let { return it }
         synchronized(bucket) {
-            val stamp = stamp(file)
-            if (stamp == null || (stamp != bucket.verified[file] && !valid(file, type))) {
-                if (localOnly) return null
-                check(System.currentTimeMillis() >= bucket.failures.getOrDefault(file, 0L)) { "图片等待重试" }
-                try {
-                    writeImageFile(file) { temp ->
-                        download(url, temp)
-                        check(valid(temp, type)) { "图片格式或尺寸错误" }
-                    }
-                    bucket.failures.remove(file)
-                } catch (e: Exception) {
-                    bucket.failures[file] = System.currentTimeMillis() + 60_000
-                    logWarn("Warframe 图片下载失败 {}：{}", hash.take(12), e.message)
-                    throw e
+            cached()?.let { return it }
+            check(System.currentTimeMillis() >= bucket.failures.getOrDefault(file, 0L)) { "图片等待重试" }
+            try {
+                writeImageFile(file) { temp ->
+                    download(url, temp)
+                    check(valid(temp, type)) { "图片格式或尺寸错误" }
                 }
-                bucket.verified[file] = checkNotNull(stamp(file))
-            } else {
-                bucket.verified[file] = stamp
+                bucket.failures.remove(file)
+            } catch (e: Exception) {
+                bucket.failures[file] = System.currentTimeMillis() + 60_000
+                logWarn("Warframe 图片下载失败 {}：{}", hash.take(12), e.message)
+                throw e
             }
+            synchronized(bucket.verified) { bucket.verified[file] = checkNotNull(stamp(file)) }
             return CachedImage(file, type, hash)
         }
     }
@@ -110,6 +124,7 @@ class ImageFileCache(properties: WarframeProperties, market: MarketProperties) {
 
     private fun download(url: String, file: Path) {
         val request = Request.Builder().url(url).header("User-Agent", userAgent).build()
+        awaitDownloadSlot()
         client.newCall(request).execute().use { response ->
             check(response.code == 200) { "HTTP ${response.code}" }
             val body = response.body
