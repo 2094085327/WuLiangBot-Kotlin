@@ -60,6 +60,10 @@ internal class OfficialPublicExportRemote(
             }.toString(Charsets.UTF_8)
         }
         val entries = index.lineSequence().map(String::trim).mapNotNull { location ->
+            // 图片清单与语言无关，只从英文索引取一次。
+            if (locale == "en" && PublicExportPolicy.IMAGE_INDEX_PATTERN.matches(location)) {
+                return@mapNotNull IndexEntry("Manifest", location)
+            }
             val match = PublicExportPolicy.OFFICIAL_INDEX_PATTERN.matchEntire(location)
             match?.takeIf { it.groupValues[2] == locale }?.let { IndexEntry(it.groupValues[1], location) }
         }.sortedBy { it.category }.toList()
@@ -74,7 +78,9 @@ internal class OfficialPublicExportRemote(
         // 保持已有缓存地址的指纹格式，升级时仍可复用本地副本。
         val asset = PublicExportStore.gitBlobSha("$contentUrl${entry.location}".toByteArray(Charsets.UTF_8))
         val cached = readCached(asset) ?: downloadCached(asset, entry, locale)
-        return ExportFile("official.${entry.category}.$locale.json", cached.sha, cached.size, asset)
+        val path = if (entry.category == "Manifest") PublicExportPolicy.IMAGE_MANIFEST
+        else "official.${entry.category}.$locale.json"
+        return ExportFile(path, cached.sha, cached.size, asset)
     }
 
     /** 读取已固定的官方候选文件字节，并重新校验大小及 Git blob 摘要。 */

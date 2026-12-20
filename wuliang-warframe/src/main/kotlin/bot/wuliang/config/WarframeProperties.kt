@@ -8,6 +8,7 @@ import javax.annotation.PostConstruct
 @Component
 @ConfigurationProperties(prefix = "warframe")
 class WarframeProperties {
+    var imageDirectory = "$WARFRAME_RESOURCES/images"
     var officialExport = OfficialExport()
     var publicExportPlus = PublicExportPlus()
     var languagesBin = ExportRepository("calamity-inc/warframe-languages-bin-data")

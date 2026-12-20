@@ -1,5 +1,7 @@
 package bot.wuliang.market.presentation
 
+import bot.wuliang.image.WarframeImageRef
+import bot.wuliang.image.WarframeImageService
 import bot.wuliang.market.MarketItemLookupService
 import bot.wuliang.market.history.MarketHistoryService
 import bot.wuliang.market.history.MarketTradeVariant
@@ -45,6 +47,7 @@ data class MarketTrendReport(
     val points: List<MarketTrendPoint>,
     val summaries: List<MarketTrendSummary>,
     val englishName: String?,
+    val thumbnail: WarframeImageRef?,
 )
 
 /** 名称解析复用 wm；对两个历史窗口使用同一个完整规格，绝不合并不同等级或镶星。 */
@@ -52,6 +55,7 @@ data class MarketTrendReport(
 class MarketTrendService(
     private val lookup: MarketItemLookupService,
     private val history: MarketHistoryService,
+    private val images: WarframeImageService,
     private val mapper: ObjectMapper,
 ) {
     private data class Record(val variant: String, val point: MarketTrendPoint)
@@ -109,6 +113,7 @@ class MarketTrendService(
             points = selected.getValue(request.window),
             summaries = listOf("48hours", "90days").map { summary(it, selected.getValue(it)) },
             englishName = item.enName,
+            thumbnail = images.marketThumbnail(slug),
         )
     }
 
