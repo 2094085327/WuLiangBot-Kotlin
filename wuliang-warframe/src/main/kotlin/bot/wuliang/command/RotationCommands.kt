@@ -45,7 +45,7 @@ class RotationCommands(
             waitElement = ".wfSteelPath"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
     }
@@ -70,7 +70,7 @@ class RotationCommands(
             waitElement = ".warframeIncarnon"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
         System.gc()
@@ -97,7 +97,7 @@ class RotationCommands(
             waitElement = ".warframeSpirals"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
         System.gc()
@@ -124,7 +124,7 @@ class RotationCommands(
             waitElement = ".warframeSimaris"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
     }

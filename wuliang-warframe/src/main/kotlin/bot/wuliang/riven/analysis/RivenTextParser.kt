@@ -46,10 +46,7 @@ class RivenTextParser(
             }
             if (unit !in allowedUnits) throw RivenAnalysisException("「${definition.name}」的数值单位不正确。")
             val sign = if (numericText.startsWith('-')) -1.0 else 1.0
-            val positive = sign == definition.positiveSign
-            if ((positive && !definition.canBePositive) || (!positive && !definition.canBeNegative)) {
-                throw RivenAnalysisException("「${definition.name}」不支持这个正负方向，请检查词条。")
-            }
+            val positive = definition.isPositive(sign)
             ParsedRivenAttribute(
                 definition, value, positive,
                 cardDisplayValue = numericText + definition.unit.symbol

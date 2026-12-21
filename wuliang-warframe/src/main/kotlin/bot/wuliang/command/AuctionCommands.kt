@@ -121,7 +121,7 @@ class AuctionCommands(
             waitElement = ".warframeRiven"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData = imgData)
 
@@ -217,7 +217,7 @@ class AuctionCommands(
             waitElement = ".warframeLich"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData = imgData)
     }

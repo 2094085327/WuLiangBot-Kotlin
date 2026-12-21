@@ -144,8 +144,6 @@ mybatis-plus:
 ```yaml
 # Web相关配置
 web_config:
-  # 服务端口
-  port: 5555
   # 图床路径
   img_bed_path: "https://your-image-bed-domain.com"
 

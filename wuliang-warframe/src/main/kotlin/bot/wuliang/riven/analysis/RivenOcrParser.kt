@@ -248,13 +248,17 @@ class RivenOcrParser(
         if (number.multiplier && !definition.isFactionDamage) return emptyList()
         return numericValues(number).flatMap { numeric ->
             val raw = numeric.text.toDoubleOrNull()?.takeIf(Double::isFinite) ?: return@flatMap emptyList()
-            val signed = if (number.multiplier || number.signed) listOf(raw) else listOf(abs(raw), -abs(raw)).distinct()
+            val signed = when {
+                number.multiplier || number.signed -> listOf(raw)
+                definition.fixedPositive == true -> listOf(abs(raw) * definition.positiveSign)
+                definition.fixedPositive == false -> listOf(-abs(raw) * definition.positiveSign)
+                else -> listOf(abs(raw), -abs(raw)).distinct()
+            }
             signed.mapNotNull { card ->
                 if (number.multiplier && card < 0) return@mapNotNull null
                 val value = if (number.multiplier) (card - 1) * 100 else card
                 val direction = if (value < 0 || value == 0.0 && numeric.text.startsWith('-')) -1.0 else 1.0
-                val positive = direction == definition.positiveSign
-                if (positive && !definition.canBePositive || !positive && !definition.canBeNegative) return@mapNotNull null
+                val positive = definition.isPositive(direction)
                 val displayed = if (number.multiplier) "×${numeric.text}" else null
                 val tolerance = if (number.multiplier) .5 * 10.0.pow(
                     -numeric.text.substringAfter(

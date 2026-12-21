@@ -91,7 +91,7 @@ class LifeRestartMainController @Autowired constructor(
             url = "http://${webImgUtil.frontendAddress}/game/lifeRestartTalent?game_userId=${userInfo.userId}",
             element = "#app"
         )
-        val url = webImgUtil.getImgUrl(imageData)
+        val url = webImgUtil.uploadTemporaryImage(imageData)
         context.sender.sendImage(url)
         context.sender.sendText(RestartRespEnum.GAME_START_SUCCESS.message)
 

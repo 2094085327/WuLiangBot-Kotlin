@@ -175,7 +175,7 @@ class MarketScreenshotCommands(
             waitElement = ".wmPrice"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData = imgData)
     }

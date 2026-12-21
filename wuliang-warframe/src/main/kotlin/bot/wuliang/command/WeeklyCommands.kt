@@ -49,7 +49,7 @@ class WeeklyCommands(
             waitElement = ".warframeConquest"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
     }
@@ -75,7 +75,7 @@ class WeeklyCommands(
             waitElement = ".warframeCalendar"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
     }

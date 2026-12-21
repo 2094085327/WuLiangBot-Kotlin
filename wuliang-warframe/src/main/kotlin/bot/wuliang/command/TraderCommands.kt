@@ -75,7 +75,7 @@ class TraderCommands(
                         element = "#app",
                         waitElement = ".warframeVoidTrader"
                     )
-                    val url = webImgUtil.getImgUrl(imgData)
+                    val url = webImgUtil.uploadTemporaryImage(imgData)
                     context.sender.sendImage(url)
                     webImgUtil.deleteImg(imgData)
                 }

@@ -28,10 +28,8 @@ import javax.imageio.stream.FileImageOutputStream
  *@Date 2023/6/11 15:05
  *@User 86188
  */
-// TODO 之后将图片名称使用md5格式生成，避免删除相同的缓存图片
 @Component
 class WebImgUtil(
-    @Value("\${web_config.port}") var usePort: String,
     @Value("\${web_config.img_bed_path}") var imgBedPath: String,
     @Value("\${frontend.port}") var frontendPort: String,
     @Value("\${frontend.host}") var frontendHost: String,
@@ -315,6 +313,10 @@ class WebImgUtil(
             }
         }
     }
+
+    /** 随机文件名的临时图直接上传。COS 上传失败会返回空串。 */
+    fun uploadTemporaryImage(imgData: ImgData): String =
+        returnUrlImgByTxCos(imgData).ifBlank { error("COS 图片上传失败") }
 
     /**
      * 从腾讯云缓存获取或上传图片

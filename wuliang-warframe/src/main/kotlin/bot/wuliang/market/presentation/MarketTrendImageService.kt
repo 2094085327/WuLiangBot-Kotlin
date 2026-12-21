@@ -41,7 +41,7 @@ class MarketTrendImageService(
                     element = "#app", waitElement = ".market-trend-image[data-ready='true']",
                 )
             )
-            check(url.isNotBlank() && cos.checkFileExist(imageName, "jpeg")) { "趋势图片上传失败" }
+            check(url.isNotBlank()) { "趋势图片上传失败" }
             url
         }
     }
