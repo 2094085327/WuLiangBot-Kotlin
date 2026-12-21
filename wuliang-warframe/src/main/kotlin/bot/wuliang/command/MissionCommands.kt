@@ -2,7 +2,6 @@ package bot.wuliang.command
 
 import bot.wuliang.adapter.context.ExecutionContext
 import bot.wuliang.config.WfMarketConfig.WF_ARCHONHUNT_KEY
-import bot.wuliang.config.WfMarketConfig.WF_INVASIONS_KEY
 import bot.wuliang.config.WfMarketConfig.WF_NIGHTWAVE_KEY
 import bot.wuliang.config.WfMarketConfig.WF_SORTIE_KEY
 import bot.wuliang.distribute.annotation.AParameter
@@ -173,7 +172,7 @@ class MissionCommands(
         webImgUtil.deleteImg(imgData)
     }
 
-    /** 准备入侵列表缓存并发送入侵图片；词库未就绪时发送初始化提示。 */
+    /** 将本次入侵列表直接注入截图页，等待字体和奖励图标就绪。 */
     @SystemLog(businessName = "获取入侵列表")
     @AParameter
     @Executor(action = "\\b入侵\\b")
@@ -182,20 +181,24 @@ class MissionCommands(
             context.sendFailure(PublicExportService.UNAVAILABLE_MESSAGE)
             return
         }
-        if (!redisService.hasKey(translations.cacheKey(WF_INVASIONS_KEY))) {
-            val data = worldStateSource.get()
-            missionQueryService.getInvasions(data["Invasions"])
+        val report = try {
+            withContext(Dispatchers.IO) { missionQueryService.invasionReport() }
+        } catch (error: WorldStateUnavailableException) {
+            context.sendFailure(error.message.orEmpty())
+            return
         }
         val imgData = WebImgUtil.ImgData(
             url = "http://${webImgUtil.frontendAddress}/invasions",
+            data = JacksonUtil.toJsonString(report),
             imgName = "invasions-${UUID.randomUUID()}",
             element = "#app",
-            waitElement = ".warframeInvasions"
+            waitElement = ".warframeInvasions[data-ready='true']"
         )
-
-        val url = webImgUtil.uploadTemporaryImage(imgData)
-        context.sender.sendImage(url)
-        webImgUtil.deleteImg(imgData)
-        System.gc()
+        val url = withContext(Dispatchers.IO) { webImgUtil.uploadTemporaryImage(imgData) }
+        try {
+            context.sender.sendImage(url)
+        } finally {
+            webImgUtil.deleteImg(imgData)
+        }
     }
 }

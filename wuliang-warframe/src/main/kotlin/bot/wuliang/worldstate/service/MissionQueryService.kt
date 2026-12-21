@@ -5,7 +5,9 @@ import bot.wuliang.config.WfMarketConfig.WF_FISSURE_KEY
 import bot.wuliang.config.WfMarketConfig.WF_INVASIONS_KEY
 import bot.wuliang.config.WfMarketConfig.WF_NIGHTWAVE_KEY
 import bot.wuliang.config.WfMarketConfig.WF_SORTIE_KEY
+import bot.wuliang.image.WarframeImageService
 import bot.wuliang.moudles.Fissure
+import bot.wuliang.moudles.Modifiers
 import bot.wuliang.moudles.Invasions
 import bot.wuliang.moudles.NightWave
 import bot.wuliang.moudles.Sortie
@@ -29,6 +31,7 @@ class MissionQueryService(
     private val redis: RedisService,
     private val translations: PublicExportService,
     private val mapper: MissionResponseMapper,
+    private val images: WarframeImageService,
 ) {
     /** 只组装世界状态中的警报，优先展示即将结束的任务。 */
     fun getAlerts(): AlertReport {
@@ -94,14 +97,31 @@ class MissionQueryService(
     }
 
     /** 优先读取入侵响应缓存，未命中时解析官方记录并写入分钟级缓存。 */
-    fun getInvasions(records: JsonNode): List<Invasions> {
+    fun getInvasions(): List<Invasions> {
         translations.index()
         val cacheKey = translations.cacheKey(WF_INVASIONS_KEY)
         redis.getValueTyped<List<Invasions>>(cacheKey)?.let { return it }
+        val records = source.get().path("Invasions")
         val values = InvasionParser.parse(records, System.currentTimeMillis()).map(mapper::invasion)
         // 保留既有入侵接口的分钟级缓存策略，与快照缓存相互独立。
         val ttl = values.minOfOrNull { it.eta?.parseDuration() ?: Long.MAX_VALUE }?.coerceIn(5, 10) ?: 10
         redis.setValueWithExpiry(cacheKey, values, ttl, TimeUnit.MINUTES)
         return values
+    }
+
+    /** 固定图由页面直接加载。新奖励在截图前准备，缺图时只保留该项文字。 */
+    fun invasionReport(): List<Invasions> {
+        val entries = getInvasions()
+        val dynamic = entries.flatMap { it.attackerReward.orEmpty() + it.defenderReward.orEmpty() }
+            .mapNotNull { it.thumbnail }.filter { it.source == "de" }
+        if (dynamic.isEmpty()) return entries
+        val ready = images.preload(dynamic)
+        fun prepared(rewards: List<Modifiers>?) = rewards?.map {
+            val image = it.thumbnail
+            if (image?.source == "de" && image !in ready) it.copy(thumbnail = null) else it
+        }
+        return entries.map {
+            it.copy(attackerReward = prepared(it.attackerReward), defenderReward = prepared(it.defenderReward))
+        }
     }
 }

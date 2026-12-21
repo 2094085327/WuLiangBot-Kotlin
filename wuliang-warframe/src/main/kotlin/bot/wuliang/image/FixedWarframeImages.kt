@@ -23,7 +23,50 @@ internal object FixedWarframeImages {
     )
     private const val PLATINUM = "currency/platinum"
 
-    fun contains(id: String) = id == PLATINUM || id in currencies || id in parts
+    // 新增固定图以物品路径回源，跟随当前 DE 图片清单。
+    private val deItems = mapOf(
+        "resources/mutalist-alad-v-nav-coordinate" to "/Lotus/Types/Items/MiscItems/InfestedAladCoordinate",
+        "resources/mutagen-mass" to "/Lotus/Types/Items/Research/BioComponent",
+        "resources/detonite-injector" to "/Lotus/Types/Items/Research/ChemComponent",
+        "resources/fieldron" to "/Lotus/Types/Items/Research/EnergyComponent",
+        "components/forma" to "/Lotus/Types/Recipes/Components/FormaBlueprint",
+        "components/orokin-catalyst" to "/Lotus/Types/Recipes/Components/OrokinCatalystBlueprint",
+        "components/orokin-reactor" to "/Lotus/Types/Recipes/Components/OrokinReactorBlueprint",
+        "components/exilus-warframe-adapter" to "/Lotus/Types/Recipes/Components/UtilityUnlockerBlueprint",
+        "weapons/dera-vandal" to "/Lotus/Types/Recipes/Weapons/DeraVandalBlueprint",
+        "weapons/sheev" to "/Lotus/Types/Recipes/Weapons/GrineerCombatKnifeSortieBlueprint",
+        "weapons/karak-wraith" to "/Lotus/Types/Recipes/Weapons/KarakWraithBlueprint",
+        "weapons/latron-wraith" to "/Lotus/Types/Recipes/Weapons/LatronWraithBlueprint",
+        "weapons/snipetron-vandal" to "/Lotus/Types/Recipes/Weapons/SnipetronVandalBlueprint",
+        "weapons/strun-wraith" to "/Lotus/Types/Recipes/Weapons/StrunWraithBlueprint",
+        "weapons/twin-vipers-wraith" to "/Lotus/Types/Recipes/Weapons/TwinVipersWraithBlueprint",
+    )
+
+    // 只给已核对的入侵部件复用通用图。希芙散热片和双子蝰蛇亡魂连接器共用同一张图。
+    private val invasionIds = buildMap {
+        deItems.forEach { (id, item) -> put(item, id) }
+        val base = "/Lotus/Types/Recipes/Weapons/WeaponParts/"
+        for (gun in listOf("DeraVandal", "KarakWraith", "LatronWraith", "SnipetronVandal", "StrunWraith", "TwinVipersWraith")) {
+            put("$base${gun}Barrel", "parts/weapon/generic/barrel")
+            put("$base${gun}Receiver", "parts/weapon/generic/receiver")
+            if (gun != "TwinVipersWraith") put("$base${gun}Stock", "parts/weapon/generic/stock")
+        }
+        put("${base}TwinVipersWraithLink", "parts/weapon/generic/link")
+        put("${base}GrineerCombatKnifeHeatsink", "parts/weapon/generic/link")
+        put("${base}GrineerCombatKnifeBlade", "parts/weapon/generic/blade")
+        put("${base}GrineerCombatKnifeHilt", "parts/weapon/generic/handle")
+    }
+
+    fun invasionReward(path: String): WarframeImageRef? {
+        val item = path.replaceFirst("/Lotus/StoreItems/", "/Lotus/")
+        val id = invasionIds[item]
+        return if (id != null) WarframeImageRef("fixed", id)
+        else WarframeImageRef("de", item).takeIf { it.valid() }
+    }
+
+    fun deItem(id: String): String? = deItems[id]
+
+    fun contains(id: String) = id == PLATINUM || id in currencies || id in parts || id in deItems
 
     fun partId(subIcon: String?): String? = partIds[subIcon]
 
