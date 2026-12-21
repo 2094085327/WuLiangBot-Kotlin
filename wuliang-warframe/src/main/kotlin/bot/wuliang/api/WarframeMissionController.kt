@@ -2,7 +2,6 @@ package bot.wuliang.api
 
 import bot.wuliang.config.WfMarketConfig.WF_ARCHONHUNT_KEY
 import bot.wuliang.config.WfMarketConfig.WF_FISSURE_KEY
-import bot.wuliang.config.WfMarketConfig.WF_INVASIONS_KEY
 import bot.wuliang.config.WfMarketConfig.WF_NIGHTWAVE_KEY
 import bot.wuliang.config.WfMarketConfig.WF_SORTIE_KEY
 import bot.wuliang.exception.RespBean
@@ -125,15 +124,5 @@ class WarframeMissionController(
     /** 读取未结束的入侵列表；缓存缺失时使用共用入侵解析器重新生成响应。 */
     @ApiOperation("入侵信息")
     @GetMapping("/invasions")
-    fun invasions(): RespBean<out List<Invasions>> {
-        if (!redisService.hasKey(translations.cacheKey(WF_INVASIONS_KEY))) {
-            val data = worldStateSource.get()
-            missionQueryService.getInvasions(data["Invasions"])
-        }
-
-        val invasionsList = redisService.getValueTyped<List<Invasions>>(translations.cacheKey(WF_INVASIONS_KEY))
-            ?: return RespBean.error()
-
-        return RespBean.toReturn(invasionsList.size, invasionsList)
-    }
+    fun invasions(): RespBean<List<Invasions>> = RespBean.success(missionQueryService.getInvasions())
 }

@@ -1,5 +1,6 @@
 package bot.wuliang.worldstate.presentation
 
+import bot.wuliang.image.FixedWarframeImages
 import bot.wuliang.moudles.*
 import bot.wuliang.translation.PublicExportService
 import bot.wuliang.translation.WorldStateCatalog
@@ -96,12 +97,15 @@ class MissionResponseMapper(
         desc = translations.name(value.description), faction = catalog.faction(value.faction),
         defenderFaction = catalog.faction(value.defenderFaction), node = translations.node(value.node).name,
         count = value.count, requiredRuns = value.goal, completion = value.progress, completed = false,
-        vsInfestation = value.infestation, attackerReward = countedRewards(value.attackerReward),
-        defenderReward = countedRewards(value.defenderReward),
+        vsInfestation = value.infestation, attackerReward = invasionRewards(value.attackerReward),
+        defenderReward = invasionRewards(value.defenderReward),
     )
 
-    /** 把带数量的奖励转换为原有奖励响应，名称通过统一翻译服务取得。 */
-    private fun countedRewards(value: RewardState): List<Modifiers> = value.countedItems.map {
-        Modifiers(translations.name(it.item), it.count)
+    private fun invasionRewards(value: RewardState): List<Modifiers> {
+        fun reward(item: String, count: Int) =
+            Modifiers(translations.name(item), count, FixedWarframeImages.invasionReward(item))
+
+        val rewards = value.items.mapTo(mutableListOf()) { reward(it, 1) }
+        return value.countedItems.mapTo(rewards) { reward(it.item, it.count) }
     }
 }

@@ -162,7 +162,10 @@ class WarframeImageService(
     }
 
     private fun resolve(ref: WarframeImageRef): CachedImage? {
-        if (ref.source == "fixed") return FixedWarframeImages.read(ref.id, cache)
+        if (ref.source == "fixed") {
+            FixedWarframeImages.deItem(ref.id)?.let { return official(it) }
+            return FixedWarframeImages.read(ref.id, cache)
+        }
         if (ref.source == "de") return official(ref.id)
         val collection = MarketCollection.entries.first { it.source == ref.source }
         val item = market.find(collection, ref.id) ?: return null
