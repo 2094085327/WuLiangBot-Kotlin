@@ -16,14 +16,14 @@ internal class SubscriptionListImageService(
         require(report.items.size <= WorldStateSubscriptionStore.PAGE_SIZE)
         cos.ensureLifecycleRule("subscription-list-", 1)
         val name = "subscription-list-${UUID.randomUUID()}"
-        val url = images.getImgUrl(
+        val url = images.returnUrlImgByTxCos(
             WebImgUtil.ImgData(
                 url = "http://${images.frontendAddress}/subscriptionList",
                 data = mapper.writeValueAsString(report), imgName = name, width = 760,
                 element = "#app", waitElement = ".subscription-list-image[data-ready='true']",
             )
         )
-        check(url.isNotBlank() && cos.checkFileExist(name, "jpeg")) { "订阅列表图片上传失败" }
+        check(url.isNotBlank()) { "订阅列表图片上传失败" }
         return url
     }
 }

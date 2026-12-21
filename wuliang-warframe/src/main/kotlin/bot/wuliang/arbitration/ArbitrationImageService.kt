@@ -75,8 +75,8 @@ class ArbitrationImageService(
     }
 
     private fun render(report: ArbitrationReport, imageName: String): String {
-        val url = images.getImgUrl(imageData(report, imageName))
-        check(url.isNotBlank() && cos.checkFileExist(imageName, "jpeg")) { "仲裁图片上传失败" }
+        val url = images.returnUrlImgByTxCos(imageData(report, imageName))
+        check(url.isNotBlank()) { "仲裁图片上传失败" }
         return url
     }
 

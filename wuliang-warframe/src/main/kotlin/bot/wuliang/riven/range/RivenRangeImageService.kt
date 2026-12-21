@@ -26,7 +26,7 @@ class RivenRangeImageService(
         try {
             // 取得生成名额后再检查，避免相邻请求重复截图。
             if (cos.checkFileExist(name, "jpeg")) return@withContext cos.getFileUrl(name, "jpeg")
-            val result = images.getImgUrl(
+            val result = images.returnUrlImgByTxCos(
                 WebImgUtil.ImgData(
                     url = "http://${images.frontendAddress}/rivenRange",
                     data = mapper.writeValueAsString(ranges.report(type, combination)),
@@ -34,7 +34,7 @@ class RivenRangeImageService(
                     waitElement = ".riven-range-image[data-ready='true']",
                 )
             )
-            check(result.isNotBlank() && cos.checkFileExist(name, "jpeg")) { "词条范围图片上传失败" }
+            check(result.isNotBlank()) { "词条范围图片上传失败" }
             result
         } finally {
             rendering.release()

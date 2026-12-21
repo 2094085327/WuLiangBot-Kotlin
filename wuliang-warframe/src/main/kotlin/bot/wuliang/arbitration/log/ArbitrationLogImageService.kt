@@ -24,14 +24,14 @@ class ArbitrationLogImageService(
     private fun render(report: Any, prefix: String, route: String, waitElement: String): String {
         cos.ensureLifecycleRule("arbitration-", 1)
         val name = "$prefix${UUID.randomUUID()}"
-        val url = images.getImgUrl(
+        val url = images.returnUrlImgByTxCos(
             WebImgUtil.ImgData(
                 url = "http://${images.frontendAddress}/$route",
                 data = mapper.writeValueAsString(report), imgName = name, width = 760,
                 element = "#app", waitElement = waitElement,
             )
         )
-        check(url.isNotBlank() && cos.checkFileExist(name, "jpeg")) { "仲裁日志图片上传失败" }
+        check(url.isNotBlank()) { "仲裁日志图片上传失败" }
         return url
     }
 }

@@ -942,7 +942,7 @@ class LifeRestartUtil @Autowired constructor(
             imgName = "${realId}-LifeStart-${UUID.randomUUID()}",
             url = "http://${webImgUtil.frontendAddress}/game/lifeRestart?game_userId=${realId}"
         )
-        val url = webImgUtil.getImgUrl(imageData)
+        val url = webImgUtil.uploadTemporaryImage(imageData)
         context.sender.sendImage(url)
 
         if (message != null) context.sender.sendText(message)
@@ -1022,7 +1022,7 @@ class LifeRestartUtil @Autowired constructor(
             imgName = "${userInfo.userId}-LifeStart-${UUID.randomUUID()}",
             url = "http://${webImgUtil.frontendAddress}/game/lifeRestart?game_userId=${userInfo.userId}"
         )
-        val url = webImgUtil.getImgUrl(imageData)
+        val url = webImgUtil.uploadTemporaryImage(imageData)
         context.sender.sendImage(url)
 
         val mapper = jacksonObjectMapper()
@@ -1046,7 +1046,7 @@ class LifeRestartUtil @Autowired constructor(
             imgName = "${userInfo.userId}-LifeStart-${UUID.randomUUID()}",
             url = "http://${webImgUtil.frontendAddress}/game/lifeRestartEndGame?game_userId=${userInfo.userId}"
         )
-        val gameOverUrl = webImgUtil.getImgUrl(gameOverImgData)
+        val gameOverUrl = webImgUtil.uploadTemporaryImage(gameOverImgData)
         context.sender.sendImage(gameOverUrl)
 
         webImgUtil.deleteImg(imageData)

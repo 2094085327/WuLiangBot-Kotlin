@@ -270,6 +270,9 @@ class PublicExportIndex private constructor(
      */
     fun metadata(key: String): JsonNode? = objects[objectKey(key)]
 
+    /** 同一快照的 Plus 元数据。只供需要按词条补齐字段的调用方读取。 */
+    internal fun supplementalMetadata(key: String): JsonNode? = supplementalObjects[objectKey(key)]
+
     /** 图片优先匹配原始 ID。缺图的蓝图可借用成品图。 */
     fun imageLocation(id: String): String? {
         val key = catalog.images.resolve(normalize(id)) ?: return null

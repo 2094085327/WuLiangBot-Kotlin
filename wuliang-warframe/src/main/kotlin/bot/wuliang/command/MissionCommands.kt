@@ -58,7 +58,7 @@ class MissionCommands(
             waitElement = ".warframeFissure"
         )
         missionQueryService.getFissures()
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
     }
@@ -84,7 +84,7 @@ class MissionCommands(
             element = "#app",
             waitElement = ".alerts-image[data-ready='true']"
         )
-        val url = withContext(Dispatchers.IO) { webImgUtil.getImgUrl(image) }
+        val url = withContext(Dispatchers.IO) { webImgUtil.returnUrlImgByTxCos(image) }
         if (url.isBlank()) {
             context.sendFailure("警报图片上传失败，请稍后重试。")
             return
@@ -116,7 +116,7 @@ class MissionCommands(
             waitElement = ".warframeSortie"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
     }
@@ -142,7 +142,7 @@ class MissionCommands(
             waitElement = ".warframeArchonHunt"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
     }
@@ -168,7 +168,7 @@ class MissionCommands(
             waitElement = ".warframeNightWave"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
     }
@@ -193,7 +193,7 @@ class MissionCommands(
             waitElement = ".warframeInvasions"
         )
 
-        val url = webImgUtil.getImgUrl(imgData)
+        val url = webImgUtil.uploadTemporaryImage(imgData)
         context.sender.sendImage(url)
         webImgUtil.deleteImg(imgData)
         System.gc()

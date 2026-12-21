@@ -3,8 +3,10 @@ package bot.wuliang.riven.analysis
 import bot.wuliang.riven.RivenAttributeAliases
 import bot.wuliang.translation.PublicExportIndex
 import bot.wuliang.translation.PublicExportService
+import com.fasterxml.jackson.databind.JsonNode
 import org.springframework.stereotype.Component
 import java.lang.ref.WeakReference
+import kotlin.math.abs
 import kotlin.math.sign
 
 enum class RivenValueUnit(val symbol: String, val scale: Double) {
@@ -26,6 +28,11 @@ data class RivenValueDefinition(
                 RivenFusionAnalysis.isFaction(tag)
     val positiveSign: Double get() = rawValue.sign * if (reverseValueSymbol) -1 else 1
 
+    // 单向词条由词条池决定增益或减益。卡面符号冲突时保留原值，由范围分析标记异常。
+    val fixedPositive: Boolean? get() = if (canBePositive == canBeNegative) null else canBePositive
+
+    fun isPositive(sign: Double): Boolean = fixedPositive ?: (sign == positiveSign)
+
     /** Wiki 满级基础值 */
     val baseValue: Double get() = rawValue * 90 * unit.scale * if (reverseValueSymbol) -1 else 1
 }
@@ -45,7 +52,10 @@ class RivenValueCatalog(private val translations: PublicExportService) {
         val index = translations.index()
         val snapshot = cached?.takeIf { it.index.get() === index } ?: synchronized(this) {
             cached?.takeIf { it.index.get() === index } ?: Snapshot(WeakReference(index), TYPES.mapValues { (_, mod) ->
-                val entries = index.metadata("/Lotus/Upgrades/Mods/Randomized/$mod")?.get("upgradeEntries")
+                val key = "/Lotus/Upgrades/Mods/Randomized/$mod"
+                val entries = index.metadata(key)?.get("upgradeEntries")
+                val supplemental = index.supplementalMetadata(key)?.get("upgradeEntries")
+                    ?.groupBy { it.path("tag").asText() }.orEmpty()
                 entries?.mapNotNull { entry ->
                     val tag = entry["tag"]?.asText() ?: return@mapNotNull null
                     val value = entry["upgradeValues"]?.firstOrNull() ?: return@mapNotNull null
@@ -57,6 +67,10 @@ class RivenValueCatalog(private val translations: PublicExportService) {
                         locTag?.let { index.field(it, "name", "en") }).map(::cleanLabel).filter(String::isNotBlank)
                     val aliases = (labels + RivenAttributeAliases.namesForGameRef(tag)).toSet()
                     if (aliases.isEmpty()) return@mapNotNull null
+                    val canBePositive = entry["canBeBuff"]?.asBoolean() ?: entry.path("prefixTag").asText().isNotBlank()
+                    val canBeNegative = !RivenFusionAnalysis.isFused(tag) &&
+                            (entry["canBeCurse"]?.asBoolean() ?: (tag !in POSITIVE_ONLY))
+                    if (!canBePositive && !canBeNegative) return@mapNotNull null
                     RivenValueDefinition(
                         tag, RivenAttributeDisplayNames.nameFor(tag) ?: aliases.first(), aliases, raw,
                         when (tag) {
@@ -65,10 +79,10 @@ class RivenValueCatalog(private val translations: PublicExportService) {
                             "WeaponMeleeComboInitialBonusMod" -> RivenValueUnit.NUMBER
                             else -> RivenValueUnit.PERCENT
                         },
-                        entry["canBeBuff"]?.asBoolean() ?: !entry.path("prefixTag").asText().isBlank(),
-                        entry["canBeCurse"]?.asBoolean()
-                            ?: (tag !in POSITIVE_ONLY && !RivenFusionAnalysis.isFused(tag)),
-                        value.path("reverseValueSymbol").asBoolean(false),
+                        canBePositive, canBeNegative,
+                        value["reverseValueSymbol"]?.takeIf { it.isBoolean }?.asBoolean()
+                            ?: supplementalSymbol(supplemental[tag]?.singleOrNull(), raw)
+                            ?: (tag == "WeaponAmmoEfficiency" && raw < 0),
                     )
                 }.orEmpty()
             }).also { cached = it }
@@ -89,6 +103,14 @@ class RivenValueCatalog(private val translations: PublicExportService) {
             "WeaponFreezeDamageMod", "WeaponToxinDamageMod", "WeaponPunctureDepthMod", "WeaponMeleeComboBonusOnHitMod",
             "WeaponMeleeComboInitialBonusMod"
         )
+
+        // 仅补同类、同标识、同系数的显示标记。Plus 的正负池与融合规则不同。
+        private fun supplementalSymbol(entry: JsonNode?, raw: Double): Boolean? {
+            val value = entry?.get("upgradeValues")?.singleOrNull() ?: return null
+            val other = value["value"]?.asDouble() ?: return null
+            if (abs(other - raw) > abs(raw) * 1e-6) return null
+            return value["reverseValueSymbol"]?.takeIf { it.isBoolean }?.asBoolean()
+        }
 
         private fun cleanLabel(value: String): String = PublicExportIndex.clean(value)
             .replace(Regex("\\|[^|]+\\||[%％]|[（(].*?[）)]|<[^>]+>"), "")

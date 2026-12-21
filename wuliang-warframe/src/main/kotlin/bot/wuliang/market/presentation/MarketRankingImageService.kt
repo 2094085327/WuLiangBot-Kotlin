@@ -59,8 +59,7 @@ class MarketRankingImageService(
                     waitElement = ".market-ranking-image[data-ready='true']",
                 )
             )
-            // 既有上传工具可能吞掉 COS 上传异常，确认对象存在后再发图片链接。
-            check(url.isNotBlank() && cos.checkFileExist(imageName, "jpeg")) { "排行榜图片上传失败" }
+            check(url.isNotBlank()) { "排行榜图片上传失败" }
             url
         }
     }
